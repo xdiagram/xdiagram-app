@@ -47,6 +47,9 @@ every change made on the canvas is an edit to it.
   - Detail levels: all columns, keys only, names only.
   - Focus mode (F): fades tables more than one hop from the selection.
   - Saved views stored as DBML `DiagramView` blocks.
+- **Database views**: views and materialized views are read with their columns, drawn with a
+  dashed border and a VIEW / MAT VIEW tag, and linked to the tables and views they read by dotted
+  arrows (see "Database views" below). Settings → Data turns them off.
   - **Find modules**: groups the tables by how they work together (X-ray's join traffic on
     PostgreSQL, else the declared relationships), in a layout of its own next to yours. Accepted
     modules become coloured `TableGroup`s, and a click on one opens it as a saved view (see below).
@@ -452,6 +455,33 @@ Angular                ──Konva canvas──▶  diagram
   them only inside the `CREATE TABLE` text. Generated columns are read, with a note saying so.
   Virtual tables (FTS5, R-tree…) appear with a note naming their module. Their shadow tables are
   left out, and so is a virtual table whose module this SQLite does not have.
+
+### Database views
+
+The connector does not read views. xdiagram reads them on every engine and writes them as DBML 12
+blocks after the tables, so the DBML stays valid for any DBML tool:
+
+```dbml
+Table "active_users" {
+  "id" int4
+  "email" text
+}
+
+Metadata Table "active_users" { kind: 'view' }
+
+Dep: "users" -> "active_users"
+```
+
+| Engine | Views | Materialized | What each view reads (`Dep`) |
+|---|---|---|---|
+| PostgreSQL | yes | yes | yes (the view's rewrite rule) |
+| MySQL / MariaDB | yes | — | MySQL 8.0.13+ (`view_table_usage`) |
+| SQL Server | yes | indexed views | yes (`sql_expression_dependencies`) |
+| SQLite | yes | — | no (it would need parsing the view's SQL) |
+
+View columns have no keys, defaults or NOT NULL. Lint does not ask views for a primary key or
+foreign keys, X-ray does not propose joins through them, and migrations list changed views
+without writing SQL for them. The MCP server's DBML has the same blocks.
 
 `src-tauri/crates/xdiagram-core/src/db/dispatch.rs` routes each command to the right engine. The port differs from the
 connector on purpose where the connector is buggy:
