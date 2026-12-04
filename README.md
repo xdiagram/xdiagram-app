@@ -395,7 +395,9 @@ Angular                ──Konva canvas──▶  diagram
   Windows integrated auth is not supported.
 - **SQLite** (`sqlite.rs`) has no connector to port. It reads `sqlite_master` and the table
   PRAGMAs, and opens the file read-only. CHECK constraints are not read, because SQLite keeps
-  them only inside the `CREATE TABLE` text.
+  them only inside the `CREATE TABLE` text. Generated columns are read, with a note saying so.
+  Virtual tables (FTS5, R-tree…) appear with a note naming their module. Their shadow tables are
+  left out, and so is a virtual table whose module this SQLite does not have.
 
 `src-tauri/crates/xdiagram-core/src/db/dispatch.rs` routes each command to the right engine. The port differs from the
 connector on purpose where the connector is buggy:

@@ -101,35 +101,74 @@ fn index_key_list(sql: &str) -> Vec<String> {
     vec![]
 }
 
+/// `fts5` in `CREATE VIRTUAL TABLE t USING fts5(…)`.
+fn virtual_module(create_sql: &str) -> Option<String> {
+    let upper = create_sql.to_ascii_uppercase();
+    let rest = create_sql[upper.find(" USING ")? + " USING ".len()..].trim_start();
+    let module: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    (!module.is_empty()).then_some(module)
+}
+
 pub fn fetch_schema_json(conn: &Connection) -> Result<DatabaseSchema, AppError> {
     let mut schema = DatabaseSchema::default();
     let mut stmt = conn.prepare(
         "SELECT name, COALESCE(sql, '') FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
     )?;
     let tables: Vec<(String, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    // 'table', 'virtual' or 'shadow' (the tables an FTS or R-tree module keeps its data in).
+    let kinds: BTreeMap<String, String> = conn
+        .prepare("SELECT name, type FROM pragma_table_list WHERE schema = 'main'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
 
     for (table, create_sql) in &tables {
-        schema.tables.push(Table { name: table.clone(), schema_name: String::new(), note: NoteInfo::from_opt(None) });
+        let kind = kinds.get(table).map(String::as_str).unwrap_or("table");
+        if kind == "shadow" {
+            continue;
+        }
+        // Columns: (name, type, notnull, default, pk position, hidden). `table_xinfo` also lists
+        // generated columns (hidden 2 = virtual, 3 = stored); hidden 1 is a virtual table's own.
+        let columns: Vec<(String, String, bool, Option<String>, i64, i64)> = match conn
+            .prepare(&format!("PRAGMA table_xinfo({})", quote(table)))
+            .and_then(|mut info| {
+                info.query_map([], |r| {
+                    Ok((r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get::<_, i64>(3)? != 0, r.get(4)?, r.get(5)?, r.get(6)?))
+                })?
+                .collect::<Result<_, _>>()
+            }) {
+            Ok(columns) => columns,
+            // A virtual table whose module this SQLite lacks ("no such module") cannot be read;
+            // leave it out rather than fail the whole schema.
+            Err(_) if kind == "virtual" => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let columns: Vec<_> = columns.into_iter().filter(|c| c.5 != 1).collect();
+        let note = (kind == "virtual").then(|| match virtual_module(create_sql) {
+            Some(module) => format!("Virtual table ({module})"),
+            None => "Virtual table".to_string(),
+        });
+        schema.tables.push(Table { name: table.clone(), schema_name: String::new(), note: NoteInfo::from_opt(note) });
         let autoincrement = create_sql.to_ascii_uppercase().contains("AUTOINCREMENT");
-
-        // Columns: (name, type, notnull, default, pk position)
-        let mut info = conn.prepare(&format!("PRAGMA table_info({})", quote(table)))?;
-        let columns: Vec<(String, String, bool, Option<String>, i64)> = info
-            .query_map([], |r| Ok((r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get::<_, i64>(3)? != 0, r.get(4)?, r.get(5)?)))?
-            .collect::<Result<_, _>>()?;
         let pk_columns: Vec<&str> = {
             let mut pks: Vec<_> = columns.iter().filter(|c| c.4 > 0).collect();
             pks.sort_by_key(|c| c.4);
             pks.into_iter().map(|c| c.0.as_str()).collect()
         };
-        for (name, ty, not_null, default, pk) in &columns {
+        for (name, ty, not_null, default, pk, hidden) in &columns {
+            let note = match hidden {
+                2 => Some("Generated column (virtual)".to_string()),
+                3 => Some("Generated column (stored)".to_string()),
+                _ => None,
+            };
+            // A generated column's type reads `INTEGER GENERATED ALWAYS` in some SQLite versions.
+            let ty = ty.split(" GENERATED ALWAYS").next().unwrap_or(ty).trim();
             schema.fields.entry(table.clone()).or_default().push(Field {
                 name: name.clone(),
                 field_type: TypeInfo { type_name: if ty.is_empty() { "any".into() } else { ty.to_lowercase() }, schema_name: None },
                 dbdefault: default.as_deref().filter(|d| !d.eq_ignore_ascii_case("NULL")).map(default_info),
                 not_null: *not_null,
                 increment: autoincrement && *pk > 0 && pk_columns.len() == 1 && ty.eq_ignore_ascii_case("integer"),
-                note: NoteInfo::from_opt(None),
+                note: NoteInfo::from_opt(note),
             });
         }
         if pk_columns.len() == 1 {
@@ -522,6 +561,39 @@ mod tests {
         assert_eq!(to_orgs.endpoints[1].field_names, vec!["id"]);
         assert_eq!(to_orgs.on_delete.as_deref(), Some("CASCADE"));
         assert!(serde_json::to_string(&s.tables[0]).unwrap().find("schemaName").is_none());
+    }
+
+    #[test]
+    fn virtual_tables_and_generated_columns() {
+        // A file, reopened: only a fresh connection reads the hand-written `ghost` entry.
+        let path = std::env::temp_dir().join(format!("xd-sqlite-virtual-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE items (a INTEGER, b INTEGER, total INTEGER GENERATED ALWAYS AS (a + b) STORED,
+                   half REAL AS (a / 2.0));
+                 CREATE VIRTUAL TABLE docs USING fts5(title, body);
+                 PRAGMA writable_schema = ON;
+                 INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql)
+                   VALUES ('table', 'ghost', 'ghost', 0, 'CREATE VIRTUAL TABLE ghost USING nosuchmodule(x)');
+                 PRAGMA writable_schema = OFF;",
+            )
+            .unwrap();
+        let s = fetch_schema_json(&Connection::open(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        let s = s.unwrap();
+        // FTS5's shadow tables (docs_data, docs_idx, …) and the unreadable `ghost` are left out.
+        assert_eq!(s.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["items", "docs"]);
+        assert_eq!(s.tables[1].note.value, "Virtual table (fts5)");
+        assert_eq!(s.fields["docs"].iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["title", "body"]);
+        let items = &s.fields["items"];
+        assert_eq!(items.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["a", "b", "total", "half"]);
+        assert_eq!(items[2].field_type.type_name, "integer");
+        assert_eq!(items[2].note.value, "Generated column (stored)");
+        assert_eq!(items[3].note.value, "Generated column (virtual)");
+        assert_eq!(items[0].note.value, "");
+        assert_eq!(virtual_module("create virtual table t using rtree(id, x0, x1)").as_deref(), Some("rtree"));
     }
 
     #[test]
