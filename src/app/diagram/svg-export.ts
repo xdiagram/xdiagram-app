@@ -6,6 +6,10 @@ import {
   ROW_H,
   Scene,
   LINEAGE_DASH,
+  NOTE_LINE_H,
+  NOTE_PAD,
+  NOTE_TITLE_H,
+  type TableBox,
   VIEW_BORDER_DASH,
   arrowSegments,
   edgeStrokeWidth,
@@ -76,6 +80,25 @@ export function sceneToSvg(scene: Scene, p: DiagramPalette, title: string, optio
   }
 
   for (const box of scene.tables.values()) {
+    drawTable(box);
+  }
+  for (const box of scene.notes ?? []) {
+    const fill = box.note.color ?? p.note;
+    out.push(
+      `<g transform="translate(${n(box.x)},${n(box.y)})">`,
+      `<rect width="${box.w}" height="${n(box.h)}" rx="3" fill="${esc(fill)}" stroke="${p.noteBorder}"/>`,
+      `<text x="${NOTE_PAD}" y="${NOTE_TITLE_H / 2 + 3}" font-size="11" font-weight="700" opacity="0.7" fill="${p.noteText}">${esc(box.note.name)}</text>`,
+      ...box.lines.map(
+        (line, i) => `<text x="${NOTE_PAD}" y="${NOTE_TITLE_H + i * NOTE_LINE_H + NOTE_LINE_H / 2}" font-size="12.5" fill="${p.noteText}">${esc(line)}</text>`,
+      ),
+      `</g>`,
+    );
+  }
+
+  out.push(`</svg>`);
+  return out.join("\n");
+
+  function drawTable(box: TableBox): void {
     const t = box.table;
     const header = t.headerColor ?? p.headerDefault;
     const tag = kindTag(t);
@@ -111,7 +134,4 @@ export function sceneToSvg(scene: Scene, p: DiagramPalette, title: string, optio
     out.push(`</g>`);
     if (options.link) out.push(`</a>`);
   }
-
-  out.push(`</svg>`);
-  return out.join("\n");
 }

@@ -47,6 +47,10 @@ import {
   edgeStrokeWidth,
   markerSegments,
   arrowSegments,
+  NOTE_LINE_H,
+  NOTE_PAD,
+  NOTE_TITLE_H,
+  type NoteBox,
   kindTag,
   KIND_GAP,
   LINEAGE_DASH,
@@ -395,6 +399,8 @@ export class DiagramComponent implements DiagramHandle {
   private zoneTitles!: Konva.Group;
   private edgesLayer!: Konva.Group;
   private tablesLayer!: Konva.Group;
+  /** Sticky notes, above the tables; redrawn whole on each render (there are only a few). */
+  private notesLayer!: Konva.Group;
   private palette: DiagramPalette = currentPalette();
 
   private scene: Scene | null = null;
@@ -517,8 +523,9 @@ export class DiagramComponent implements DiagramHandle {
     this.groupsLayer = new Konva.Group();
     this.edgesLayer = new Konva.Group();
     this.tablesLayer = new Konva.Group();
+    this.notesLayer = new Konva.Group();
     this.zoneTitles = new Konva.Group({ listening: false });
-    this.layer.add(this.groupsLayer, this.edgesLayer, this.tablesLayer, this.zoneTitles);
+    this.layer.add(this.groupsLayer, this.edgesLayer, this.tablesLayer, this.notesLayer, this.zoneTitles);
     this.stage.add(this.layer);
 
     const stage = this.stage;
@@ -607,6 +614,7 @@ export class DiagramComponent implements DiagramHandle {
     if (ev && !this.scene.edges.some((e) => e.ref.id === ev.ref.id)) this.evidence.set(null);
 
     this.drawGroups(this.scene.groups);
+    this.drawNotes(this.scene.notes ?? []);
 
     // Unchanged relationships and tables keep their nodes: typing in one table or moving one
     // rebuilds only what changed.
@@ -831,6 +839,38 @@ export class DiagramComponent implements DiagramHandle {
           title.strokeWidth(fit * 0.18);
         }
       }
+    }
+  }
+
+  private drawNotes(notes: readonly NoteBox[]): void {
+    this.notesLayer.destroyChildren();
+    const p = this.palette;
+    for (const box of notes) {
+      const n = box.note;
+      const node = new Konva.Group({ x: box.x, y: box.y, draggable: true, name: "note" });
+      node.add(
+        new Konva.Rect({
+          width: box.w, height: box.h, fill: n.color ?? p.note, stroke: p.noteBorder, strokeWidth: 1, cornerRadius: 3,
+          shadowColor: p.tableShadow, shadowBlur: 8, shadowOffsetY: 2, shadowForStrokeEnabled: false, perfectDrawEnabled: false,
+        }),
+        new Konva.Text({
+          x: NOTE_PAD, y: 6, width: box.w - NOTE_PAD * 2, height: NOTE_TITLE_H - 6, text: n.name, wrap: "none", ellipsis: true,
+          fontFamily: FONT_FAMILY, fontSize: 11, fontStyle: "700", fill: p.noteText, opacity: 0.7, listening: false,
+        }),
+        new Konva.Text({
+          x: NOTE_PAD, y: NOTE_TITLE_H, width: box.w - NOTE_PAD * 2, text: box.lines.join("\n"), lineHeight: NOTE_LINE_H / 12.5,
+          fontFamily: FONT_FAMILY, fontSize: 12.5, fill: p.noteText, listening: false,
+        }),
+      );
+      node.on("mouseenter", () => this.setCursor("move"));
+      node.on("mouseleave", () => this.setCursor(""));
+      node.on("dragend", () => {
+        let pos = { x: Math.round(node.x()), y: Math.round(node.y()) };
+        if (this.settings.settings().snapToGrid) pos = { x: snap(pos.x), y: snap(pos.y) };
+        this.store.moveTables({ [n.id]: pos });
+      });
+      node.on("dblclick dbltap", () => this.store.reveal(n.line, { show: true, focus: true }));
+      this.notesLayer.add(node);
     }
   }
 
@@ -1285,6 +1325,9 @@ export class DiagramComponent implements DiagramHandle {
         if (id) this.renameWhenVisible = id;
         break;
       }
+      case "newNote":
+        this.actions.newNote(m.world);
+        break;
       case "fit":
         this.fit();
         break;

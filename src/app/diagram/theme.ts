@@ -2,6 +2,10 @@ import type { VGroup } from "./view-model";
 
 /** Diagram colours. The canvas follows the OS theme; exports always use the light palette. */
 export interface DiagramPalette {
+  /** Sticky notes: card, its border and text. */
+  note: string;
+  noteBorder: string;
+  noteText: string;
   background: string;
   grid: string;
   tableBody: string;
@@ -35,6 +39,9 @@ export interface DiagramPalette {
 }
 
 export const LIGHT: DiagramPalette = {
+  note: "#fff4b3",
+  noteBorder: "#e6cf5c",
+  noteText: "#3d3510",
   background: "#f6f7f9",
   grid: "#e3e6eb",
   tableBody: "#ffffff",
@@ -64,6 +71,9 @@ export const LIGHT: DiagramPalette = {
 };
 
 export const DARK: DiagramPalette = {
+  note: "#4a4320",
+  noteBorder: "#7a6b2a",
+  noteText: "#f3ead0",
   background: "#16181d",
   grid: "#22262e",
   tableBody: "#1f232b",

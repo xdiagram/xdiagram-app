@@ -35,6 +35,7 @@ export type CanvasMenuAction =
   | { kind: "copy" }
   | { kind: "sample" }
   | { kind: "newTable" }
+  | { kind: "newNote" }
   | { kind: "fit" }
   | { kind: "align"; mode: AlignMode }
   | { kind: "distribute"; mode: DistributeMode };
@@ -108,6 +109,7 @@ export type CanvasMenuAction =
       <button type="button" role="menuitem" (click)="pick({ kind: 'sample' })">Generate sample data…</button>
     } @else {
       <button type="button" role="menuitem" (click)="pick({ kind: 'newTable' })">New table here</button>
+      <button type="button" role="menuitem" (click)="pick({ kind: 'newNote' })">New note here</button>
       <button type="button" role="menuitem" (click)="pick({ kind: 'fit' })">Fit diagram</button>
     }
   `,

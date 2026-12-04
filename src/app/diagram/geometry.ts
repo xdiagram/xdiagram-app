@@ -1,6 +1,6 @@
 import type { Point } from "../persistence/layout.service";
 import { FONT_FAMILY, MONO_FAMILY } from "./theme";
-import type { VField, VGroup, VRef, VTable, ViewModel } from "./view-model";
+import type { VField, VGroup, VNote, VRef, VTable, ViewModel } from "./view-model";
 
 /** How much of each table is drawn: every column, only key/relationship columns, or just the name. */
 export type DetailLevel = "all" | "keys" | "names";
@@ -137,6 +137,53 @@ export interface Scene {
   tables: Map<string, TableBox>;
   edges: EdgeRoute[];
   groups: GroupBox[];
+  /** Sticky notes, with their text wrapped to the card. */
+  notes?: NoteBox[];
+}
+
+export const NOTE_W = 220;
+export const NOTE_PAD = 10;
+export const NOTE_LINE_H = 17;
+export const NOTE_FONT = `400 12.5px ${FONT_FAMILY}`;
+export const NOTE_TITLE_H = 22;
+
+export interface NoteBox extends Rect {
+  note: VNote;
+  lines: string[];
+}
+
+/** The note's text in lines that fit the card (words longer than a line are cut). */
+export function wrapText(text: string, width: number, font = NOTE_FONT): string[] {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (!line || textWidth(next, font) <= width) line = next;
+      else {
+        out.push(line);
+        line = word;
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** Notes without a saved position go in a column to the right of everything else. */
+function noteBoxes(notes: readonly VNote[], positions: Record<string, Point>, others: Iterable<Rect>): NoteBox[] {
+  const b = boundsOf(others);
+  let freeY = b.y;
+  return notes.map((note) => {
+    const lines = wrapText(note.content, NOTE_W - NOTE_PAD * 2);
+    const h = NOTE_TITLE_H + NOTE_PAD + lines.length * NOTE_LINE_H;
+    let p = positions[note.id];
+    if (!p) {
+      p = { x: b.x + b.w + 80, y: freeY };
+      freeY += h + 24;
+    }
+    return { note, lines, x: p.x, y: p.y, w: NOTE_W, h };
+  });
 }
 
 /** Centre of a column's row; the header centre when the column is not drawn. */
@@ -272,7 +319,9 @@ export function buildScene(
       h: r.h + GROUP_PAD * 2 + GROUP_LABEL_H,
     });
   }
-  return { tables, edges, groups };
+  const scene: Scene = { tables, edges, groups };
+  if (view.notes?.length) scene.notes = noteBoxes(view.notes, positions, tables.values());
+  return scene;
 }
 
 export function boundsOf(rects: Iterable<Rect>): Rect {
@@ -305,7 +354,7 @@ export function tablesInRect(tables: ReadonlyMap<string, Rect>, r: Rect): string
 }
 
 export function sceneBounds(scene: Scene): Rect {
-  const rects: Rect[] = [...scene.tables.values(), ...scene.groups];
+  const rects: Rect[] = [...scene.tables.values(), ...scene.groups, ...(scene.notes ?? [])];
   const b = boundsOf(rects);
   // Self-reference loops stick out to the right of their table.
   let maxX = b.x + b.w;

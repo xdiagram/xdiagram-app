@@ -4,13 +4,14 @@ import { loadDbmlCore } from "../core/dbml";
 import {
   insertColumn,
   isValidName,
+  newNoteBlock,
   newTableBlock,
   refLine,
   renameColumnText,
   splitTableId,
   uniqueName,
 } from "../diagram/canvas-edit";
-import { refKey, type VField } from "../diagram/view-model";
+import { noteId, refKey, type VField } from "../diagram/view-model";
 import { findUsages } from "../editor/dbml-language";
 import type { Point } from "../persistence/layout.service";
 import { WorkspaceStore } from "./workspace.store";
@@ -100,6 +101,18 @@ export class CanvasActions {
     this.store.moveTables({ [id]: { x: Math.round(at.x), y: Math.round(at.y) } });
     this.store.appendDbml(newTableBlock(id));
     return id;
+  }
+
+  /** Adds a sticky note at a point of the diagram. */
+  newNote(at: Point): void {
+    if (this.store.hasModel() && this.store.diagnostics().length > 0) {
+      this.store.flash("Fix the errors in the DBML first");
+      return;
+    }
+    const name = uniqueName("note", new Set((this.store.view().notes ?? []).map((n) => n.name)));
+    this.store.moveTables({ [noteId(name)]: { x: Math.round(at.x), y: Math.round(at.y) } });
+    this.store.appendDbml(newNoteBlock(name));
+    this.store.flash(`Added ${name}: double-click it to write its text in the editor`);
   }
 
   /**

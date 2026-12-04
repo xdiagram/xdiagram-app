@@ -58,6 +58,19 @@ export function isView(t: Pick<VTable, "kind">): boolean {
   return t.kind === "view" || t.kind === "materialized_view";
 }
 
+/** A sticky note: a named `Note` block, drawn as a card on the canvas. */
+export interface VNote {
+  /** `note:<name>`: its key in the saved positions. */
+  id: string;
+  name: string;
+  content: string;
+  /** `[headercolor: …]` of the block, or null for the default yellow. */
+  color: string | null;
+  line: number | null;
+}
+
+export const noteId = (name: string) => `note:${name}`;
+
 /** A `DiagramView` block from the DBML: a named subset of tables (`null` = all tables). */
 export interface VView {
   name: string;
@@ -138,6 +151,8 @@ export interface ViewModel {
   views: VView[];
   /** View lineage, deduplicated. */
   deps?: VDep[];
+  /** Sticky notes. */
+  notes?: VNote[];
 }
 
 export const EMPTY_VIEW: ViewModel = { tables: [], refs: [], groups: [], views: [] };
@@ -296,7 +311,15 @@ export function buildViewModel(db: Database): ViewModel {
     }
   }
 
-  return deps.length ? { tables, refs, groups, views, deps } : { tables, refs, groups, views };
+  type RawNote = { name?: string; content?: string; color?: unknown };
+  const notes: VNote[] = ((db as unknown as { notes?: RawNote[] }).notes ?? [])
+    .filter((n): n is RawNote & { name: string } => !!n.name)
+    .map((n) => ({ id: noteId(n.name), name: n.name, content: n.content ?? "", color: typeof n.color === "string" && n.color ? n.color : null, line: tokenLine(n) }));
+
+  const model: ViewModel = { tables, refs, groups, views };
+  if (deps.length) model.deps = deps;
+  if (notes.length) model.notes = notes;
+  return model;
 }
 
 /** `{ kind }` for a view or materialized view, `{}` for a table. */

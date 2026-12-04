@@ -49,6 +49,11 @@ export function newTableBlock(id: string): string {
   return `Table ${tableRef(id)} {\n  "id" integer [pk]\n}`;
 }
 
+/** A sticky note block, its text a placeholder the user replaces in the editor. */
+export function newNoteBlock(name: string): string {
+  return `Note ${name} {\n  'Write here.'\n}`;
+}
+
 /** `base`, `base_2`, `base_3`, … — the first one not in `taken`. */
 export function uniqueName(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;

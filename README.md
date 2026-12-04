@@ -36,7 +36,11 @@ every change made on the canvas is an edit to it.
   - Double-click a table header or a column to rename it.
   - Right-click a table for header colour, add column, hide, show only it and its directly related
     tables, browse or profile data, add to query, sample data, reveal in editor and copy name.
-  - Right-click the background for a new table.
+  - Right-click the background for a new table, or a new **sticky note** (a DBML `Note name { … }`
+    block): drag it anywhere, double-click it to edit its text in the editor. Notes are in exported
+    images too. Auto-arrange places them again in a column beside the diagram.
+  - Right-click a selection to **align** it (edges or centres) or **spread** it evenly.
+  - Settings → Diagram: auto-arrange **left to right** or **top to bottom**, and **snap to grid**.
   - Select several tables with Shift/Ctrl+click or by Shift+dragging a box on the background
     (Ctrl+A selects all, Esc clears). Dragging one moves them all; right-click to hide them, show
     only them, or show only them and their directly related tables.
@@ -123,7 +127,10 @@ every change made on the canvas is an edit to it.
   shows your lines so you can copy them back. **Discard DBML edits** (palette) goes back to the
   database's schema.
 - **Export**:
-  - PNG, SVG or `.dbml`.
+  - PNG, SVG or `.dbml`. Images are light, or as shown (Settings → Diagram).
+  - **Copy as image**: the PNG on the clipboard.
+  - **Print / PDF**: the diagram fitted to the page, through the system print dialog (which offers
+    Save as PDF).
   - **SQL DDL** for PostgreSQL, MySQL, SQL Server or Oracle (see below).
   - **Migration SQL**: compare two schemas and get the script from one to the other (see
     "Migrations" below).
