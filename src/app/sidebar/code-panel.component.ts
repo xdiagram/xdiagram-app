@@ -4,6 +4,7 @@ import { type CodeUsage, KIND_LABEL, VIA_LABEL, groupByFile, unreferencedColumns
 import { TauriApi, errorMessage } from "../core/tauri-api.service";
 import { ProfilesService } from "../persistence/profiles.service";
 import { CodeStore } from "../state/code.store";
+import { WorkloadStore } from "../state/workload.store";
 import { WorkspaceStore } from "../state/workspace.store";
 
 /** At most this many usages of one file are listed (the rest are counted). */
@@ -93,6 +94,14 @@ const PER_FILE = 25;
           }
         </div>
       } @else {
+        @if (idleUnused().length) {
+          <div class="idle" title="X-ray saw no reads or writes since the statistics were reset, and no code in the folder names them">
+            <span class="u-label">Idle and not in code:</span>
+            @for (t of idleUnused(); track t.id; let last = $last) {
+              <button type="button" class="inline" (click)="code.focus.set(t.id)">{{ t.label }}</button>{{ last ? "" : ", " }}
+            }
+          </div>
+        }
         <input class="search" type="search" placeholder="Filter tables" [value]="query()" (input)="query.set($any($event.target).value)" aria-label="Filter tables" />
         <div class="list">
           @for (row of tableRows(); track row.id) {
@@ -158,6 +167,8 @@ const PER_FILE = 25;
     .col { color: var(--accent); font-weight: 600; white-space: nowrap; }
     code { font-family: var(--mono, monospace); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text-muted); }
     .more { display: block; padding: 2px 12px 2px 52px; font-size: 11px; color: var(--text-muted); }
+    .idle { padding: 8px 12px 0; font-size: 11.5px; color: #b45309; line-height: 1.5; flex: none; }
+    .inline { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
     .unused { padding: 10px 12px; font-size: 11.5px; color: var(--text-muted); line-height: 1.5; }
     .u-label { font-weight: 600; }
     .primary { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 12.5px; }
@@ -167,6 +178,7 @@ export class CodePanelComponent {
   protected readonly code = inject(CodeStore);
   protected readonly store = inject(WorkspaceStore);
   private readonly profiles = inject(ProfilesService);
+  private readonly workload = inject(WorkloadStore);
   private readonly api = inject(TauriApi);
 
   protected readonly kindLabel = KIND_LABEL;
@@ -195,6 +207,17 @@ export class CodePanelComponent {
     if (!t || this.column()) return [];
     const list = this.code.byTable().get(t.id) ?? [];
     return list.length ? unreferencedColumns(t.fields.map((f) => f.name), list) : [];
+  });
+
+  /** X-ray saw no reads or writes, and no code names them: the likeliest to be unused. */
+  protected readonly idleUnused = computed(() => {
+    const used = this.code.byTable();
+    const labels = new Map(this.store.view().tables.map((t) => [t.id, t.label]));
+    return this.workload
+      .idleTables()
+      .map((t) => `${t.schema}.${t.table}`)
+      .filter((id) => labels.has(id) && !used.has(id))
+      .map((id) => ({ id, label: labels.get(id)! }));
   });
 
   protected readonly tableRows = computed(() => {

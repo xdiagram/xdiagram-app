@@ -5,10 +5,12 @@ import { TauriApi } from "../core/tauri-api.service";
 import { DdlService } from "../export/ddl.service";
 import { DraftService } from "../persistence/draft.service";
 import { databaseKeyOf, ProfilesService } from "../persistence/profiles.service";
+import { CodeStore } from "../state/code.store";
 import { TabsStore } from "../state/tabs.store";
 import { WorkspaceStore } from "../state/workspace.store";
 import { MIGRATION_DIALECTS, type Migration, type MigrationDialect } from "./alter-sql";
 import { describeOp, type Op } from "./diff";
+import { type CodeImpact, impactLines, impactOf } from "./impact";
 import { compareDbml, migrationSql } from "./migration";
 
 /** A schema the dialog can compare: its DBML is read when it is picked. */
@@ -98,6 +100,27 @@ const DESTRUCTIVE = new Set<Op["kind"]>(["dropTable", "dropColumn", "removeEnumV
               }
             </ul>
           }
+          @if (impact().length) {
+            <h3>Still used in code</h3>
+            <ul class="impact">
+              @for (i of impact(); track i.what + i.change) {
+                <li>
+                  <button type="button" class="what" (click)="impactOpen.set(impactOpen() === i.what ? null : i.what)" [attr.aria-expanded]="impactOpen() === i.what">
+                    <strong>{{ i.what }}</strong> {{ i.change }}: used in {{ i.files }} {{ i.files === 1 ? "file" : "files" }}{{ i.writes ? ", written in " + i.writes : "" }}
+                  </button>
+                  @if (impactOpen() === i.what) {
+                    @for (u of i.usages.slice(0, 30); track $index) {
+                      <button type="button" class="use" (click)="code.open(u)" [title]="'Open ' + u.file + ':' + u.line">
+                        <span class="loc">{{ u.file }}:{{ u.line }}</span> <code>{{ u.snippet }}</code>
+                      </button>
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          } @else if (code.index() && list.length) {
+            <p class="note">No code in {{ code.folder() }} uses what this script drops or retypes.</p>
+          }
           @if (list.length) {
             <pre class="sql">{{ m.sql }}</pre>
           }
@@ -131,6 +154,13 @@ const DESTRUCTIVE = new Set<Op["kind"]>(["dropTable", "dropColumn", "removeEnumV
     .ops { max-height: 180px; overflow: auto; }
     .ops li.danger { color: var(--danger); }
     .warnings li { color: var(--text-muted); font-size: 12px; }
+    .impact { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 2px; }
+    .impact .what { border: 0; background: none; padding: 2px 0; color: #b45309; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+    .impact .use { display: flex; gap: 8px; width: 100%; border: 0; background: none; padding: 1px 0 1px 14px; color: var(--text); font: inherit;
+      font-size: 11.5px; text-align: left; cursor: pointer; min-width: 0; }
+    .impact .use:hover { background: var(--hover); }
+    .impact .loc { white-space: nowrap; font-weight: 600; }
+    .impact code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); min-width: 0; }
     .sql { margin: 0; padding: 8px 10px; background: var(--panel-2); border-radius: 6px; font-family: var(--mono, monospace);
       font-size: 12px; overflow: auto; max-height: 320px; white-space: pre; }
     .small { font: inherit; font-size: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px;
@@ -151,6 +181,7 @@ export class CompareDialogComponent {
   private readonly drafts = inject(DraftService);
   private readonly api = inject(TauriApi);
   private readonly ddl = inject(DdlService);
+  protected readonly code = inject(CodeStore);
 
   protected readonly dialects = MIGRATION_DIALECTS;
   /** .dbml files opened from this dialog. */
@@ -209,6 +240,9 @@ export class CompareDialogComponent {
   protected readonly error = signal<string | null>(null);
   protected readonly ops = signal<{ text: string; danger: boolean }[] | null>(null);
   protected readonly migration = signal<Migration | null>(null);
+  /** What the script changes that the linked code still uses. */
+  protected readonly impact = signal<CodeImpact[]>([]);
+  protected readonly impactOpen = signal<string | null>(null);
   private run = 0;
 
   constructor() {
@@ -233,6 +267,7 @@ export class CompareDialogComponent {
     if (!from || !to) {
       this.ops.set(null);
       this.migration.set(null);
+      this.impact.set([]);
       this.error.set(this.sources().length < 2 ? "Open a database or a .dbml file to compare with." : "Pick two schemas.");
       return;
     }
@@ -243,11 +278,15 @@ export class CompareDialogComponent {
       const c = await compareDbml(a, b);
       if (run !== this.run) return;
       this.ops.set(c.diff.ops.map((o) => ({ text: describeOp(o), danger: DESTRUCTIVE.has(o.kind) })));
-      this.migration.set(migrationSql(c, { target, source: this.ddl.sourceDialect(), fromLabel: from.label, toLabel: to.label }));
+      const source = this.ddl.sourceDialect();
+      const impact = impactOf(c.diff, this.code.index()?.usages ?? [], source);
+      this.impact.set(impact);
+      this.migration.set(migrationSql(c, { target, source, fromLabel: from.label, toLabel: to.label, codeImpact: impactLines(impact) }));
     } catch (err) {
       if (run !== this.run) return;
       this.ops.set(null);
       this.migration.set(null);
+      this.impact.set([]);
       this.error.set((err as Error)?.message ?? String(err));
     } finally {
       if (run === this.run) this.busy.set(false);
