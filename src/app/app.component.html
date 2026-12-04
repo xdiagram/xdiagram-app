@@ -249,6 +249,10 @@
   <app-row-graph />
 }
 
+@if (code.flowViewer()) {
+  <app-flow-viewer />
+}
+
 @if (store.notice(); as notice) {
   <div class="toast" role="status">{{ notice }}</div>
 }

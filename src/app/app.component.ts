@@ -8,6 +8,7 @@ import { type Engine, TauriApi } from "./core/tauri-api.service";
 import { engineInfo } from "./persistence/profiles.service";
 import { DbmlEditorComponent } from "./editor/dbml-editor.component";
 import { DataDrawerComponent } from "./data/data-drawer.component";
+import { FlowViewerComponent } from "./code/flow-viewer.component";
 import { RowGraphComponent } from "./data/row-graph.component";
 import { RowGraphStore } from "./state/row-graph.store";
 import { DdlService } from "./export/ddl.service";
@@ -93,6 +94,7 @@ function writePref(key: string, value: string): void {
     CompareDialogComponent,
     TabStripComponent,
     RowGraphComponent,
+    FlowViewerComponent,
   ],
   templateUrl: "./app.component.html",
   styleUrl: "./app.component.css",
@@ -464,8 +466,8 @@ export class AppComponent {
   }
 
   protected onKey(e: KeyboardEvent): void {
-    // The related-data map covers the app: its shortcuts (undo, focus mode, …) would act unseen.
-    if (this.rowGraph.open()) return;
+    // The related-data map and the flow viewer cover the app: its shortcuts (undo, focus mode, …) would act unseen.
+    if (this.rowGraph.open() || this.code.flowViewer()) return;
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) {
       if (e.key === "Escape") {

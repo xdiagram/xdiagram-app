@@ -27,6 +27,8 @@ import { WorkspaceStore } from "../state/workspace.store";
         <div class="actions">
           <button type="button" (click)="showTables(f)" [disabled]="!resolved().ids.length"
             title="Hide every other table (Ctrl+Z brings them back)">Show its tables</button>
+          <button type="button" (click)="code.flowViewer.set(f)" [disabled]="!f.mermaid || !!renderError()"
+            title="Open the flow large: zoom, move, export">Expand</button>
           <button type="button" (click)="copy(f)" [disabled]="!f.mermaid">Copy Mermaid</button>
           <button type="button" (click)="openFile(f)">Open file</button>
         </div>
@@ -39,7 +41,7 @@ import { WorkspaceStore } from "../state/workspace.store";
         } @else if (!f.mermaid) {
           <p class="muted">This file has no \`\`\`mermaid block.</p>
         }
-        <div class="svg" #svg [hidden]="!!renderError() || !f.mermaid"></div>
+        <div class="svg" #svg [hidden]="!!renderError() || !f.mermaid" (click)="code.flowViewer.set(f)" title="Click to open it large"></div>
         @if (f.savedBy) {
           <p class="muted">Saved by {{ f.savedBy }} · {{ f.file }}</p>
         }
@@ -88,7 +90,7 @@ import { WorkspaceStore } from "../state/workspace.store";
     .actions button { font-size: 11.5px; padding: 2px 8px; }
     .link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
     .refresh { align-self: flex-start; margin: 4px 12px 10px; }
-    .svg { overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--panel); }
+    .svg { overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--panel); cursor: zoom-in; }
     .svg ::ng-deep svg { max-width: 100%; height: auto; }
     .src { font-size: 11px; white-space: pre-wrap; margin: 0; }
   `,

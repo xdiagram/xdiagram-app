@@ -468,6 +468,12 @@ In the app, **Code → Flows** lists them and draws the open one (Mermaid is loa
 runs in strict mode: no HTML or scripts in labels). **Show its tables** hides every other table on
 the diagram (Ctrl+Z brings them back); **Copy Mermaid** and **Open file** do what they say.
 
+**Expand** (or a click on the drawing) opens the flow large, over the app: drag or use the wheel to
+move, Ctrl+wheel or the − / + buttons to zoom, **Fit** to see all of it. **Source** shows the
+Mermaid text; **Export SVG**, **Export PNG** and **Copy PNG** give you the drawing for a document or
+a chat. A participant or node named after a table of the diagram is a link: click it to close the
+viewer and go to that table. Esc closes the viewer.
+
 ## SQL DDL import and export
 
 `@dbml/core` does the parsing and the CREATE statements. On their own its exporters only change

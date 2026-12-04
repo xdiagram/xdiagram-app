@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 
-import { type CodeIndex, type CodeUsage, type TableCodeSummary, byTable, summarize, visible } from "../code/code-index";
+import { type CodeIndex, type CodeUsage, type Flow, type TableCodeSummary, byTable, summarize, visible } from "../code/code-index";
 import { TauriApi, errorMessage } from "../core/tauri-api.service";
 import { ProfilesService } from "../persistence/profiles.service";
 import { SettingsService } from "../persistence/settings.service";
@@ -30,6 +30,8 @@ export class CodeStore {
   readonly view = signal<"tables" | "flows">("tables");
   /** Bumped to bring the Code panel into view. */
   readonly revealRequests = signal(0);
+  /** The flow the large viewer shows, over the app. */
+  readonly flowViewer = signal<Flow | null>(null);
 
   /** The saved profile of the open database tab, if it is one. */
   readonly profile = computed(() => {
@@ -64,6 +66,12 @@ export class CodeStore {
         }
         void this.reindex();
       });
+    });
+    // A flow belongs to its database and folder: the viewer closes with them.
+    effect(() => {
+      this.profile()?.id;
+      this.folder();
+      untracked(() => this.flowViewer.set(null));
     });
   }
 
