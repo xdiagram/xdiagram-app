@@ -406,6 +406,14 @@ connector on purpose where the connector is buggy:
 - PostgreSQL index keys are read one position at a time. The connector splits index expressions on
   commas, so `generateDbml` fails with "Index column ... existed". It also drops expression-only
   indexes and lists `INCLUDE` columns as keys. Indexes need PostgreSQL 11+.
+- PostgreSQL partitioned tables appear once, as the parent, with its indexes, checks and foreign
+  keys. The connector dropped the parent and listed every partition, so foreign keys to a
+  partitioned table were lost.
+- PostgreSQL tables whose names start with `pg` or `sql` keep their indexes. The connector's
+  `NOT LIKE 'pg_%'` treats `_` as any character.
+- PostgreSQL CHECK expressions are read by matching parentheses: `CHECK (active)`, `NOT VALID` and
+  `NO INHERIT` constraints come out whole instead of garbled or missing.
+- A partial unique index (`… WHERE …`) stays an index instead of marking its column `[unique]`.
 - SQL Server referential actions are written `SET NULL`, not `SET_NULL`, which DBML rejects.
 - Backtick-quoted identifiers inside expressions (MySQL CHECK clauses, SQLite) are unquoted. DBML
   delimits expressions with backticks, so the connector's MySQL output does not parse.

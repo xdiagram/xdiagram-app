@@ -4,7 +4,16 @@
 //! produces the same DBML. Deliberate differences:
 //! - the schema filter is a bind parameter (`$1::text[]`) instead of interpolated SQL;
 //! - information_schema domain columns are cast to plain types so tokio-postgres can decode them;
-//! - check constraints are ordered, so output is deterministic.
+//! - check constraints are ordered, so output is deterministic;
+//! - partitioned tables appear once, as their parent (`relkind = 'p'`), with the parent's
+//!   indexes, checks and foreign keys; partitions and the constraints cloned onto them are left
+//!   out (the connector dropped the parent and listed every partition);
+//! - tables named `pg…`/`sql…` keep their indexes (the connector's `NOT LIKE 'pg_%'` treated `_`
+//!   as a wildcard; the schema filter already excludes the system catalogs);
+//! - a CHECK's expression is read by matching its parentheses, so `CHECK (active)`, `NOT VALID`
+//!   and `NO INHERIT` are kept (the connector sliced `CHECK ((` … `))` off by length);
+//! - a partial unique index (`… WHERE …`) stays in the indexes block instead of marking its
+//!   column `[unique]`, which would claim the whole column is unique.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -139,7 +148,7 @@ fn tables_and_fields_sql() -> String {
         JOIN pg_class pc ON pd.objoid = pc.oid
         JOIN pg_namespace pn ON pc.relnamespace = pn.oid
         LEFT JOIN pg_attribute pa ON pd.objoid = pa.attrelid AND pd.objsubid = pa.attnum
-        WHERE pc.relkind = 'r'
+        WHERE pc.relkind IN ('r', 'p')
           AND pn.nspname NOT IN ('pg_catalog', 'information_schema')
       ),
       table_positions AS (
@@ -149,7 +158,8 @@ fn tables_and_fields_sql() -> String {
           pn.nspname AS table_schema
         FROM pg_class pc
         JOIN pg_namespace pn ON pc.relnamespace = pn.oid
-        WHERE pc.relkind = 'r'
+        WHERE pc.relkind IN ('r', 'p')
+          AND NOT pc.relispartition
           AND pn.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
           AND {pn_filter}
       )
@@ -291,6 +301,9 @@ fn refs_sql() -> String {
     JOIN pg_attribute AS target_column
       ON target_column.attrelid = target_table.oid AND target_column.attnum = key_column.target_attnum
     WHERE constraint_row.contype = 'f'
+      AND constraint_row.conparentid = 0
+      AND NOT source_table.relispartition
+      AND NOT target_table.relispartition
       AND source_ns.nspname NOT IN ('pg_catalog', 'information_schema')
       AND {filter}
     GROUP BY
@@ -356,6 +369,7 @@ fn index_list_sql() -> String {
       i.relname::text AS index_name,
       ix.indisunique AS is_unique,
       ix.indisprimary AS is_primary,
+      ix.indpred IS NOT NULL AS is_partial,
       am.amname::text AS index_type,
       ARRAY(
         SELECT CASE WHEN ix.indkey[k.pos] = 0 THEN 'expression' ELSE 'column' END
@@ -380,10 +394,9 @@ fn index_list_sql() -> String {
     JOIN pg_class i ON i.oid = ix.indexrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
     JOIN pg_am am ON am.oid = i.relam
-    WHERE t.relkind = 'r'
+    WHERE t.relkind IN ('r', 'p')
+      AND NOT t.relispartition
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-      AND t.relname NOT LIKE 'pg_%'
-      AND t.relname NOT LIKE 'sql_%'
       AND {filter}
     ORDER BY t.relname, constraint_type, i.relname
     "#,
@@ -406,6 +419,8 @@ fn check_list_sql() -> String {
     LEFT JOIN pg_catalog.pg_namespace AS n ON c.relnamespace = n.oid
     LEFT JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum = ANY(con.conkey)
     WHERE con.contype = 'c'
+      AND c.relkind IN ('r', 'p')
+      AND NOT c.relispartition
       AND {filter}
     GROUP BY con.conname, n.nspname, c.relname, con.oid
     ORDER BY n.nspname, c.relname, con.conname
@@ -436,8 +451,11 @@ pub fn split_indexes(rows: Vec<IndexRow>) -> (BTreeMap<String, Vec<Index>>, Tabl
         }
         let key = format!("{}.{}", row.table_schema, row.table_name);
         let ctype = row.constraint_type.as_deref();
+        // A partial index (`WHERE …`) is unique only among the rows it covers: as a column
+        // `[unique]` it would claim the whole column is.
         let is_inline = columns.len() == 1
             && columns[0].kind == "column"
+            && !row.is_partial
             && matches!(ctype, Some("PRIMARY KEY") | Some("UNIQUE"));
 
         if is_inline {
@@ -468,6 +486,8 @@ pub struct IndexRow {
     pub index_name: String,
     pub is_unique: bool,
     pub is_primary: bool,
+    /// Has a `WHERE` predicate.
+    pub is_partial: bool,
     pub index_type: String,
     /// Key columns in index order; `kind` is "column" or "expression".
     pub columns: Vec<IndexColumn>,
@@ -495,6 +515,7 @@ async fn generate_indexes_and_constraints(
                 index_name: r.try_get("index_name")?,
                 is_unique: r.try_get::<_, Option<bool>>("is_unique")?.unwrap_or(false),
                 is_primary: r.try_get::<_, Option<bool>>("is_primary")?.unwrap_or(false),
+                is_partial: r.try_get::<_, Option<bool>>("is_partial")?.unwrap_or(false),
                 index_type: r.try_get("index_type")?,
                 columns,
                 constraint_type: r.try_get("constraint_type")?,
@@ -504,18 +525,70 @@ async fn generate_indexes_and_constraints(
     Ok(split_indexes(rows))
 }
 
-/// JS: `def.match(/CHECK \(\(.*\)\)/)` — `.` does not cross line breaks.
-fn looks_like_check(def: &str) -> bool {
-    def.match_indices("CHECK ((").any(|(i, _)| {
-        let rest = &def[i + "CHECK ((".len()..];
-        let line = rest.split(['\n', '\r', '\u{2028}', '\u{2029}']).next().unwrap_or("");
-        line.contains("))")
-    })
+/// Byte index of the `)` closing the `(` at `open`, skipping parentheses inside `'…'` literals
+/// (`''` and, in `E'…'`, `\'` escapes) and `"…"` identifiers.
+fn matching_paren(s: &str, open: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            q @ (b'\'' | b'"') => {
+                let backslash = q == b'\'' && i > 0 && matches!(b[i - 1], b'E' | b'e');
+                i += 1;
+                while i < b.len() {
+                    if backslash && b[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if b[i] == q {
+                        if b.get(i + 1) == Some(&q) {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
-/// `CHECK ((expr))` -> `expr`  (original: `slice(8, -2)`)
+/// The expression of a `pg_get_constraintdef` CHECK: `CHECK ((expr))` -> `expr`,
+/// `CHECK (active)` -> `active`, and a trailing `NOT VALID` / `NO INHERIT` is ignored.
+///
+/// The connector sliced `CHECK ((` and `))` off by length, garbling the last two cases. Like
+/// its regex, a multi-line expression is still skipped: DBML expressions are one line.
 pub fn check_expression(def: &str) -> Option<String> {
-    looks_like_check(def).then(|| js_slice(def, 8, 2))
+    let def = def.trim_start();
+    if !def.starts_with("CHECK (") {
+        return None;
+    }
+    let open = "CHECK ".len();
+    let close = matching_paren(def, open)?;
+    let mut inner = &def[open + 1..close];
+    if inner.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        return None;
+    }
+    inner = inner.trim();
+    if inner.starts_with('(') && matching_paren(inner, 0) == Some(inner.len() - 1) {
+        inner = inner[1..inner.len() - 1].trim();
+    }
+    if inner.is_empty() {
+        return None;
+    }
+    Some(inner.to_string())
 }
 
 fn apply_checks(rows: &[Row], constraints: &mut TableConstraints) -> BTreeMap<String, Vec<CheckConstraint>> {
@@ -615,8 +688,23 @@ mod tests {
     #[test]
     fn checks() {
         assert_eq!(check_expression("CHECK ((price > (0)::numeric))").as_deref(), Some("price > (0)::numeric"));
-        assert_eq!(check_expression("CHECK (price > 0)"), None);
         assert_eq!(check_expression("CHECK ((a > 0\n))"), None);
+        // A bare boolean column or function call has one pair of parentheses.
+        assert_eq!(check_expression("CHECK (active)").as_deref(), Some("active"));
+        assert_eq!(check_expression("CHECK (is_valid(code))").as_deref(), Some("is_valid(code)"));
+        // Options after the expression are not part of it.
+        assert_eq!(check_expression("CHECK ((qty > 0)) NOT VALID").as_deref(), Some("qty > 0"));
+        assert_eq!(check_expression("CHECK ((qty > 0)) NO INHERIT").as_deref(), Some("qty > 0"));
+        // Only one wrapping pair is removed, and only when it wraps the whole expression.
+        assert_eq!(check_expression("CHECK (((a > 0) AND (b > 0)))").as_deref(), Some("(a > 0) AND (b > 0)"));
+        assert_eq!(check_expression("CHECK ((a) = (b))").as_deref(), Some("(a) = (b)"));
+        // Parentheses and quotes inside literals and identifiers do not count.
+        assert_eq!(check_expression("CHECK ((name <> ')'::text))").as_deref(), Some("name <> ')'::text"));
+        assert_eq!(check_expression("CHECK ((name <> 'it''s ('::text))").as_deref(), Some("name <> 'it''s ('::text"));
+        assert_eq!(check_expression(r#"CHECK (("we(ird" > 0))"#).as_deref(), Some(r#""we(ird" > 0"#));
+        assert_eq!(check_expression(r"CHECK ((s <> E'\')'::text))").as_deref(), Some(r"s <> E'\')'::text"));
+        assert_eq!(check_expression("CHECK ((a > 0)"), None);
+        assert_eq!(check_expression("UNIQUE (a)"), None);
     }
 
     /// `cols`: plain names are columns, `=expr` entries are expressions.
@@ -627,6 +715,7 @@ mod tests {
             index_name: name.into(),
             is_unique: unique,
             is_primary: primary,
+            is_partial: false,
             index_type: "btree".into(),
             columns: cols
                 .iter()
@@ -688,5 +777,15 @@ mod tests {
         assert_eq!(values(&idxs[1]), [("expression", "lower(slug)")]);
         assert_eq!(idxs[1].unique, Some(true));
         assert_eq!(values(&idxs[2]), [("column", "a"), ("column", "b")]);
+    }
+
+    #[test]
+    fn partial_unique_index_is_not_a_column_setting() {
+        let partial = IndexRow { is_partial: true, ..idx("t_email_live_key", &["email"], Some("UNIQUE"), true, false) };
+        let (indexes, constraints) = split_indexes(vec![partial]);
+        assert!(!constraints.contains_key("public.t"));
+        let idxs = &indexes["public.t"];
+        assert_eq!(idxs[0].name, "t_email_live_key");
+        assert_eq!(idxs[0].unique, Some(true));
     }
 }
