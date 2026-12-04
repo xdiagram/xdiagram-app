@@ -49,6 +49,24 @@ import { FilterBarComponent } from "./filter/filter-bar.component";
         <input type="checkbox" [checked]="q.leftJoin()" (change)="q.setLeftJoin($any($event.target).checked)" /> Keep unmatched rows
       </label>
       <span class="spacer"></span>
+      <span class="hist">
+        <button type="button" (click)="historyOpen.set(!historyOpen())" [disabled]="!q.history().length"
+          [attr.aria-expanded]="historyOpen()" title="Queries run on this database">History ▾</button>
+        @if (historyOpen()) {
+          <div class="hist-scrim" (click)="historyOpen.set(false)"></div>
+          <div class="hist-menu" role="menu">
+            @for (h of q.history(); track h.at) {
+              <div class="hist-row">
+                <button type="button" role="menuitem" class="hist-item" (click)="historyOpen.set(false); q.load(h)" [title]="h.label">
+                  <span class="hist-label">{{ h.label }}</span>
+                  <span class="hist-when">{{ when(h.at) }}</span>
+                </button>
+                <button type="button" class="x" (click)="q.forget(h)" [attr.aria-label]="'Remove ' + h.label + ' from the history'">×</button>
+              </div>
+            }
+          </div>
+        }
+      </span>
       <button type="button" (click)="q.copySql()" [disabled]="!q.sql()">Copy SQL</button>
       @if (q.loading()) {
         <button type="button" (click)="q.cancel()" title="Stop the query">Cancel</button>
@@ -138,6 +156,20 @@ import { FilterBarComponent } from "./filter/filter-bar.component";
       border-radius: 6px; padding: 3px 8px; cursor: pointer; }
     .bar > button.primary { background: var(--accent); border-color: var(--accent); color: #fff; min-width: 64px; }
     .bar > button:disabled { opacity: 0.5; cursor: default; }
+    .hist { position: relative; }
+    .hist > button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+    .hist > button:disabled { opacity: 0.5; cursor: default; }
+    .hist-scrim { position: fixed; inset: 0; z-index: 20; }
+    .hist-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 21; width: min(460px, 80vw); max-height: 320px; overflow: auto;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); padding: 4px; }
+    .hist-row { display: flex; align-items: center; }
+    .hist-item { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 10px; font: inherit; font-size: 12.5px; text-align: left;
+      border: 0; background: none; color: var(--text); padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+    .hist-item:hover, .hist-item:focus-visible { background: var(--hover); outline: none; }
+    .hist-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hist-when { flex: none; color: var(--text-muted); font-size: 11.5px; }
+    .hist-row .x { font: inherit; border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 2px 8px; }
     .opt { display: flex; align-items: center; gap: 4px; color: var(--text-muted); cursor: pointer; }
     .spacer { flex: 1; }
     .picker { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-2); flex: none;
@@ -177,6 +209,14 @@ export class QueryViewComponent {
   private readonly workspace = inject(WorkspaceStore);
   private readonly browser = inject(BrowserStore);
   protected readonly picking = signal<string | null>(null);
+  protected readonly historyOpen = signal(false);
+
+  /** "14:05" today, else "3 Dec 14:05". */
+  protected when(at: string): string {
+    const d = new Date(at);
+    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
+  }
   protected readonly short = displayTable;
 
   protected readonly addable = computed(() => {

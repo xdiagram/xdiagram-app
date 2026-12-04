@@ -31,6 +31,13 @@ every change made on the canvas is an edit to it.
 - **DBML editor** (Monaco):
   - Highlighting and autocomplete for tables, columns, settings and enums (Ctrl+Space).
   - Go to definition (F12 / Ctrl+click) and find usages (Shift+F12).
+  - **Rename** a table or column with F2, from its declaration or any usage: every reference
+    follows, a renamed table keeps its place on the diagram, and it is one undo step.
+  - **Format Document** (Shift+Alt+F): two-space indentation, column types aligned, trailing
+    spaces and extra blank lines removed; strings and comments are left alone. If the result would
+    not mean the same schema, nothing changes.
+  - **Lint findings** show as warnings on the column or table they are about, with their fix as a
+    quick fix (Ctrl+.).
   - Editing re-renders the diagram. Errors show inline while the last valid diagram stays on screen.
 - **Edit on the canvas.** Every action below is one undo step (Ctrl+Z / Ctrl+Shift+Z), even with focus on the canvas.
   - Double-click a table header or a column to rename it.
@@ -93,6 +100,9 @@ every change made on the canvas is an edit to it.
       columns (`alias.column`). Opening Query from a filtered table starts from that table and filter.
     - Run it read-only, a page at a time. The query is built from a structured request: identifiers
       are checked against the catalog, and values are always parameters.
+    - **History ▾** lists the last 50 queries run on the database ("orders → users · 3 columns ·
+      2 filters"); picking one sets it up again and runs it. It is kept with the database's
+      remembered filters.
 - **Related data** (read-only, every engine): a map of one row and the rows linked to it, opened
   from a row of the data browser (right-click, or its ⇄ button).
   - The row is a card in the middle. The rows it references are on the left and the rows that

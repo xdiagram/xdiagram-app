@@ -20,12 +20,27 @@ export interface TableMemory {
   updatedAt: string;
 }
 
+/** A query the query builder ran: enough to set it up again. */
+export interface QueryMemory {
+  /** Tables in the order they were picked (the first is the FROM table). */
+  tables: string[];
+  /** Columns picked per table; tables not listed show their defaults. */
+  columns: Record<string, string[]>;
+  where: GroupNode;
+  leftJoin: boolean;
+  /** "orders → users · 3 columns · 2 filters". */
+  label: string;
+  at: string;
+}
+
 /** One database's file in `<app data>/filters/`. */
 export interface DbMemory {
   v: 1;
   tables: Record<string, TableMemory>;
   /** Expressions typed in the expression box, newest first (phase 2). */
   history: string[];
+  /** Queries run in the query builder, newest first. Absent in files from before 0.6. */
+  queries?: QueryMemory[];
 }
 
 export const MAX_TABLES = 500;
@@ -61,6 +76,25 @@ export function parseMemory(raw: string | null): DbMemory {
     }
   }
   if (Array.isArray(d?.history)) out.history = d.history.filter((h): h is string => typeof h === "string").slice(0, MAX_HISTORY);
+  if (Array.isArray(d?.queries)) {
+    const queries = d.queries
+      .filter(
+        (q) =>
+          q && Array.isArray(q.tables) && q.tables.length > 0 && q.tables.every((t) => typeof t === "string") && isGroup(q.where) && typeof q.label === "string",
+      )
+      .map((q) => ({
+        tables: q.tables,
+        columns: Object.fromEntries(
+          Object.entries(q.columns && typeof q.columns === "object" ? q.columns : {}).filter(([, v]) => Array.isArray(v) && v.every((c) => typeof c === "string")),
+        ),
+        where: q.where,
+        leftJoin: !!q.leftJoin,
+        label: q.label,
+        at: typeof q.at === "string" ? q.at : new Date(0).toISOString(),
+      }))
+      .slice(0, MAX_QUERIES);
+    if (queries.length) out.queries = queries;
+  }
   return out;
 }
 
@@ -104,4 +138,23 @@ export function rememberExpression(mem: DbMemory, text: string): DbMemory {
   const t = text.trim();
   if (!t) return mem;
   return { ...mem, history: [t, ...mem.history.filter((h) => h !== t)].slice(0, MAX_HISTORY) };
+}
+
+export const MAX_QUERIES = 50;
+
+/** Same query: same tables, columns, filter and join kind (the label and time do not count). */
+function sameQuery(a: QueryMemory, b: QueryMemory): boolean {
+  const key = (q: QueryMemory) => JSON.stringify([q.tables, Object.entries(q.columns).sort(([x], [y]) => (x < y ? -1 : 1)), q.where, q.leftJoin]);
+  return key(a) === key(b);
+}
+
+/** Adds a run query to the history: newest first, a repeat moves to the top. */
+export function rememberQuery(mem: DbMemory, q: QueryMemory): DbMemory {
+  const others = (mem.queries ?? []).filter((x) => !sameQuery(x, q));
+  return { ...mem, queries: [q, ...others].slice(0, MAX_QUERIES) };
+}
+
+/** Removes one query from the history (by its time, unique per run). */
+export function forgetQuery(mem: DbMemory, at: string): DbMemory {
+  return { ...mem, queries: (mem.queries ?? []).filter((q) => q.at !== at) };
 }

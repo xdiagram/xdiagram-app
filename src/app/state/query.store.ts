@@ -6,7 +6,10 @@ import type { VTable } from "../diagram/view-model";
 import { kindOf } from "../filter/kinds";
 import type { GroupNode, WireNode } from "../filter/model";
 import { parseQuick } from "../filter/quick-syntax";
-import { emptyRoot, renameColumns, setColumnFilter } from "../filter/tree";
+import { countNodes, emptyRoot, reId, renameColumns, setColumnFilter } from "../filter/tree";
+import { type QueryMemory, forgetQuery, rememberQuery } from "../filter/memory";
+import { FilterMemoryService } from "../persistence/filter-memory.service";
+import { displayTable } from "../diagram/view-model";
 import { treeIssues } from "../filter/validate";
 import { toWire } from "../filter/wire";
 import { makeAliases, planJoins } from "../query/join-path";
@@ -42,6 +45,7 @@ export class QueryStore {
   private readonly workload = inject(WorkloadStore);
   private readonly browser = inject(BrowserStore);
   private readonly settings = inject(SettingsService);
+  private readonly memory = inject(FilterMemoryService);
   private runningOp: string | null = null;
   private sqlOp: string | null = null;
   private sqlTimer: ReturnType<typeof setTimeout> | null = null;
@@ -60,6 +64,8 @@ export class QueryStore {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly sql = signal("");
+  /** Queries run on this database, newest first (kept with its remembered filters). */
+  readonly history = signal<QueryMemory[]>([]);
   private seq = 0;
   /** The aliases the filter's columns were written with. */
   private aliasesSeen = new Map<string, string>();
@@ -138,10 +144,13 @@ export class QueryStore {
         );
       });
     });
-    // Another database or file: start over.
+    // Another database or file: start over, with that database's history.
     effect(() => {
       this.workspace.source();
-      untracked(() => this.clear());
+      untracked(() => {
+        this.clear();
+        void this.loadHistory();
+      });
     });
   }
 
@@ -252,6 +261,64 @@ export class QueryStore {
     this.invalidate();
   }
 
+  private async loadHistory(): Promise<void> {
+    const key = this.workspace.databaseKey();
+    this.history.set([]);
+    if (!key) return;
+    const queries = (await this.memory.get(key)).queries ?? [];
+    if (key === this.workspace.databaseKey()) this.history.set(queries);
+  }
+
+  /** The query as it stands, for the history. */
+  snapshot(now = new Date()): QueryMemory | null {
+    const tables = this.plan().tables;
+    if (!tables.length) return null;
+    const ordered = this.chosen().filter((id) => tables.includes(id));
+    const columns = Object.fromEntries([...this.picked()].filter(([id]) => tables.includes(id)).map(([id, cols]) => [id, [...cols]]));
+    const n = this.request()?.columns.length ?? 0;
+    const filters = countNodes(this.where()) - 1;
+    const label = [
+      ordered.map(displayTable).join(" → "),
+      `${n} column${n === 1 ? "" : "s"}`,
+      ...(filters ? [`${filters} filter${filters === 1 ? "" : "s"}`] : []),
+      ...(this.leftJoin() ? ["left join"] : []),
+    ].join(" · ");
+    return { tables: ordered, columns, where: this.where(), leftJoin: this.leftJoin(), label, at: now.toISOString() };
+  }
+
+  private remember(): void {
+    const key = this.workspace.databaseKey();
+    const q = this.snapshot();
+    if (!key || !q) return;
+    this.history.update((h) => rememberQuery({ v: 1, tables: {}, history: [], queries: h }, q).queries ?? []);
+    void this.memory.update(key, (m) => rememberQuery(m, q));
+  }
+
+  /** Sets up a query from the history and runs it. Tables no longer in the schema are left out. */
+  load(q: QueryMemory): void {
+    const known = this.tablesById();
+    const tables = q.tables.filter((id) => known.has(id));
+    if (!tables.length) return this.workspace.flash("None of this query's tables are in the schema any more");
+    this.chosen.set(tables);
+    this.picked.set(new Map(Object.entries(q.columns).filter(([id]) => known.has(id))));
+    this.leftJoin.set(q.leftJoin);
+    // The filter was written with these tables' aliases: the alias-follow effect has nothing to rename.
+    this.aliasesSeen = this.aliases();
+    this.where.set(reId(q.where));
+    this.issues.set([]);
+    this.invalidate();
+    this.browser.open.set(true);
+    this.browser.setMode("query");
+    if (tables.length < q.tables.length) this.workspace.flash("Some of this query's tables are no longer in the schema; they were left out");
+    void this.run();
+  }
+
+  forget(q: QueryMemory): void {
+    const key = this.workspace.databaseKey();
+    this.history.update((h) => h.filter((x) => x.at !== q.at));
+    if (key) void this.memory.update(key, (m) => forgetQuery(m, q.at));
+  }
+
   copySql(): void {
     const sql = this.sql();
     if (sql) void navigator.clipboard?.writeText(sql).then(() => this.workspace.flash("SQL copied"));
@@ -278,7 +345,10 @@ export class QueryStore {
     try {
       const op = (this.runningOp = crypto.randomUUID());
       const result = await this.api.browseJoin(conn.input, { ...req, timeoutSecs: this.settings.settings().queryTimeoutSecs }, op);
-      if (seq === this.seq) this.result.set(result);
+      if (seq === this.seq) {
+        this.result.set(result);
+        this.remember();
+      }
     } catch (err) {
       if (seq === this.seq) {
         this.result.set(null);
