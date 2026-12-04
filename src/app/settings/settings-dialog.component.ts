@@ -74,6 +74,17 @@ import { claudeCodeCommand, mcpJsonConfig } from "./mcp-setup";
           <input type="checkbox" [checked]="s().readViews" (change)="setBool('readViews', $event)" />
           <span>Show views and materialized views <em>from the next read of the database</em></span>
         </label>
+        <div class="row">
+          <span class="label">Open linked code in</span>
+          <div class="seg" role="radiogroup" aria-label="Open linked code in">
+            <button type="button" role="radio" [attr.aria-checked]="s().openCodeIn === 'vscode'" [class.on]="s().openCodeIn === 'vscode'"
+              (click)="set({ openCodeIn: 'vscode' })">VS Code</button>
+            <button type="button" role="radio" [attr.aria-checked]="s().openCodeIn === 'jetbrains'" [class.on]="s().openCodeIn === 'jetbrains'"
+              (click)="set({ openCodeIn: 'jetbrains' })" title="IntelliJ IDEA, Rider, PyCharm… (idea:// links)">JetBrains</button>
+            <button type="button" role="radio" [attr.aria-checked]="s().openCodeIn === 'system'" [class.on]="s().openCodeIn === 'system'"
+              (click)="set({ openCodeIn: 'system' })" title="The file's default app; it opens at the top">Default app</button>
+          </div>
+        </div>
       </fieldset>
 
       <fieldset>

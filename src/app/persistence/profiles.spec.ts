@@ -70,10 +70,19 @@ describe("connection profiles", () => {
     }
   });
 
+  it("links no code folder unless one was chosen", () => {
+    expect(newProfile().codePath).toBe("");
+    expect(normalizeProfile({ id: "old" } as never).codePath).toBe("");
+    expect(normalizeProfile({ id: "odd", codePath: 7 } as never).codePath).toBe("");
+    expect(normalizeProfile({ id: "x", codePath: "/src/shop" } as never).codePath).toBe("/src/shop");
+  });
+
   it("keeps AI agents out until a connection allows them", () => {
-    expect(newProfile().mcp).toEqual({ enabled: false, data: "masked" });
-    expect(normalizeProfile({ id: "old" } as never).mcp).toEqual({ enabled: false, data: "masked" });
-    expect(normalizeProfile({ id: "on", mcp: { enabled: true, data: "schema" } } as never).mcp).toEqual({ enabled: true, data: "schema" });
-    expect(normalizeProfile({ id: "odd", mcp: { enabled: "yes", data: "everything" } } as never).mcp).toEqual({ enabled: false, data: "masked" });
+    expect(newProfile().mcp).toEqual({ enabled: false, data: "masked", writeFlows: false });
+    expect(normalizeProfile({ id: "old" } as never).mcp).toEqual({ enabled: false, data: "masked", writeFlows: false });
+    expect(normalizeProfile({ id: "on", mcp: { enabled: true, data: "schema" } } as never).mcp).toEqual({ enabled: true, data: "schema", writeFlows: false });
+    expect(normalizeProfile({ id: "w", mcp: { enabled: true, data: "schema", writeFlows: "yes" } } as never).mcp.writeFlows).toBe(false);
+    expect(normalizeProfile({ id: "w", mcp: { enabled: true, data: "schema", writeFlows: true } } as never).mcp.writeFlows).toBe(true);
+    expect(normalizeProfile({ id: "odd", mcp: { enabled: "yes", data: "everything" } } as never).mcp).toEqual({ enabled: false, data: "masked", writeFlows: false });
   });
 });

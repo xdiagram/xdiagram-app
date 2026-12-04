@@ -188,6 +188,18 @@ export class ConnectionDialogComponent implements OnInit {
     }
   }
 
+  /** Rust only reads folders chosen here, so the path is never typed. */
+  protected async pickCode(): Promise<void> {
+    const path = await this.api.pickCodeFolder().catch((err) => {
+      this.status.set({ ok: false, text: errorMessage(err) });
+      return null;
+    });
+    if (path) {
+      this.draft = { ...this.draft, codePath: path };
+      this.cdr.markForCheck();
+    }
+  }
+
   protected toggleSchema(name: string, checked: boolean): void {
     const set = new Set(this.draft.schemas);
     if (checked) set.add(name);

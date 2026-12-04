@@ -1,6 +1,8 @@
 import { Injectable, signal } from "@angular/core";
 import { LazyStore } from "@tauri-apps/plugin-store";
 
+import { OPEN_CODE_IN, type OpenCodeIn } from "../code/code-index";
+
 export type ThemeChoice = "system" | "light" | "dark";
 export type LayoutDirectionChoice = "right" | "down";
 /** Exported images: always light, or the colours the app shows. */
@@ -24,6 +26,8 @@ export interface Settings {
   /** Dropped tables land on a 24 px grid. */
   snapToGrid: boolean;
   exportTheme: ExportThemeChoice;
+  /** Where a usage in linked code opens. */
+  openCodeIn: OpenCodeIn;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layoutDirection: "right",
   snapToGrid: false,
   exportTheme: "light",
+  openCodeIn: "vscode",
 };
 
 const clamp = (v: unknown, min: number, max: number, fallback: number) => {
@@ -62,6 +67,7 @@ export function normalizeSettings(raw: unknown): Settings {
     layoutDirection: r.layoutDirection === "down" ? "down" : "right",
     snapToGrid: bool(r.snapToGrid, d.snapToGrid),
     exportTheme: r.exportTheme === "current" ? "current" : "light",
+    openCodeIn: OPEN_CODE_IN.includes(r.openCodeIn as OpenCodeIn) ? (r.openCodeIn as OpenCodeIn) : d.openCodeIn,
   };
 }
 

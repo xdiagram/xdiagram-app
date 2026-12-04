@@ -28,9 +28,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { ThemeService } from "./core/theme.service";
 import { CommandPaletteComponent, PaletteItem } from "./palette/command-palette.component";
+import { CodePanelComponent } from "./sidebar/code-panel.component";
 import { LintPanelComponent } from "./sidebar/lint-panel.component";
 import { ModulesPanelComponent } from "./sidebar/modules-panel.component";
 import { TableListComponent } from "./sidebar/table-list.component";
+import { CodeStore } from "./state/code.store";
 import { LintStore } from "./state/lint.store";
 import { QueryStore } from "./state/query.store";
 import { WorkloadPanelComponent } from "./sidebar/workload-panel.component";
@@ -45,7 +47,7 @@ import { WorkspaceStore } from "./state/workspace.store";
 const EDITOR_WIDTH_KEY = "xdiagram.editorWidth";
 const SIDEBAR_KEY = "xdiagram.sidebar";
 
-type SidebarTab = "tables" | "xray" | "lint" | "modules";
+type SidebarTab = "tables" | "xray" | "lint" | "modules" | "code";
 
 function readPref(key: string): string | null {
   try {
@@ -82,6 +84,7 @@ function writePref(key: string, value: string): void {
     DataDrawerComponent,
     ImportDialogComponent,
     LintPanelComponent,
+    CodePanelComponent,
     ModulesPanelComponent,
     SampleDataDialogComponent,
     SettingsDialogComponent,
@@ -105,6 +108,7 @@ export class AppComponent {
   private readonly docs = inject(DocsService);
   protected readonly ddl = inject(DdlService);
   protected readonly lint = inject(LintStore);
+  protected readonly code = inject(CodeStore);
   private readonly query = inject(QueryStore);
   protected readonly browser = inject(BrowserStore);
   protected readonly rowGraph = inject(RowGraphStore);
@@ -160,6 +164,8 @@ export class AppComponent {
     cmd("refresh", "Refresh from database", () => void this.store.refresh(), "Ctrl+R", db);
     cmd("discard-db-edits", "Discard DBML edits (use the database schema)", () => void this.store.discardDbEdits(), "Database", db && this.store.dirty());
     cmd("xray", this.workload.enabled() ? "Turn off X-ray" : "Turn on X-ray", () => void this.workload.toggle(), "Ctrl+Shift+X", this.xrayAvailable());
+    cmd("code", "Show code using the tables", () => this.code.revealRequests.update((n) => n + 1), "Linked code", db);
+    cmd("code-reindex", "Read the linked code folder again", () => void this.code.reindex(), "Linked code", db && !!this.code.folder());
     cmd("editor", this.store.editorOpen() ? "Hide DBML editor" : "Show DBML editor", () => this.toggleEditor(), "Panels");
     cmd("sidebar", this.sidebarOpen() ? "Hide side panel" : "Show side panel", () => this.toggleSidebar(), "Panels");
     cmd("fit", "Fit diagram to screen", () => this.store.diagram?.fit(), undefined, has);
@@ -261,6 +267,14 @@ export class AppComponent {
       if (!this.modules.revealRequests()) return;
       untracked(() => {
         this.sidebarTab.set("modules");
+        this.sidebarOpen.set(true);
+      });
+    });
+    // "Used in code" shows the Code panel.
+    effect(() => {
+      if (!this.code.revealRequests()) return;
+      untracked(() => {
+        this.sidebarTab.set("code");
         this.sidebarOpen.set(true);
       });
     });

@@ -26,24 +26,50 @@ pub struct SchemaNames {
     pub fingerprint: u64,
 }
 
+/// A table and its columns, as the app shows them.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct TableNames {
+    /// Empty for engines without schemas.
+    #[serde(default)]
+    pub schema: String,
+    pub name: String,
+    #[serde(default)]
+    pub columns: Vec<String>,
+}
+
 impl SchemaNames {
+    /// The tables (views included) and columns of an introspected schema.
     pub fn new(schema: &DatabaseSchema) -> Self {
+        let tables: Vec<TableNames> = schema
+            .tables
+            .iter()
+            .map(|t| TableNames {
+                schema: t.schema_name.clone(),
+                name: t.name.clone(),
+                columns: schema.fields.get(&table_key(&t.schema_name, &t.name)).into_iter().flatten().map(|f| f.name.clone()).collect(),
+            })
+            .collect();
+        Self::from_tables(&tables)
+    }
+
+    /// The given tables and columns; their keys are `schema.name` (the bare name without a schema).
+    pub fn from_tables(tables: &[TableNames]) -> Self {
         let mut bare: HashMap<String, Vec<String>> = HashMap::new();
         let mut qualified = HashMap::new();
         let mut schemas = HashSet::new();
         let mut columns: HashMap<String, HashMap<String, String>> = HashMap::new();
         let mut print = BTreeSet::new();
-        for t in &schema.tables {
-            let key = table_key(&t.schema_name, &t.name);
+        for t in tables {
+            let key = table_key(&t.schema, &t.name);
             bare.entry(t.name.to_lowercase()).or_default().push(key.clone());
-            if !t.schema_name.is_empty() {
-                schemas.insert(t.schema_name.to_lowercase());
-                qualified.insert(format!("{}.{}", t.schema_name, t.name).to_lowercase(), key.clone());
+            if !t.schema.is_empty() {
+                schemas.insert(t.schema.to_lowercase());
+                qualified.insert(format!("{}.{}", t.schema, t.name).to_lowercase(), key.clone());
             }
             let cols = columns.entry(key.clone()).or_default();
-            for f in schema.fields.get(&key).into_iter().flatten() {
-                cols.insert(f.name.to_lowercase(), f.name.clone());
-                print.insert(format!("{key}\u{1}{}", f.name));
+            for c in &t.columns {
+                cols.insert(c.to_lowercase(), c.clone());
+                print.insert(format!("{key}\u{1}{c}"));
             }
             print.insert(key);
         }

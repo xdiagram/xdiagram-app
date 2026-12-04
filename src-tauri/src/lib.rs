@@ -1,3 +1,4 @@
+mod code;
 mod commands;
 mod files;
 mod live;
@@ -88,6 +89,9 @@ pub fn run() {
             commands::save_filters,
             commands::watch_file,
             commands::unwatch_file,
+            code::pick_code_folder,
+            code::index_code,
+            code::open_code,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

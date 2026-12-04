@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 
+import type { CodeIndex, CodeTableNames, OpenCodeIn } from "../code/code-index";
 import type { WireNode } from "../filter/model";
 
 /**
@@ -671,6 +672,21 @@ export class TauriApi {
   /** Native open dialog; resolves to the chosen path or null. */
   pickFile(filterName: string, extensions: string[]): Promise<string | null> {
     return invoke("pick_file", { filterName, extensions });
+  }
+
+  /** Chooses a code folder in the native dialog; Rust remembers it as one it may read. */
+  pickCodeFolder(): Promise<string | null> {
+    return invoke("pick_code_folder");
+  }
+
+  /** Indexes the saved profile's code folder against these tables (cancellable with `opId`). */
+  indexCode(profileId: string, tables: CodeTableNames[], opId?: string): Promise<CodeIndex> {
+    return invoke("index_code", { profileId, tables, opId });
+  }
+
+  /** Opens a file of the profile's code folder at a line, in the chosen editor. */
+  openCode(profileId: string, file: string, line: number, col: number, editor: OpenCodeIn): Promise<void> {
+    return invoke("open_code", { profileId, file, line, col, editor });
   }
 
   openTextFile(filterName: string, extensions: string[]): Promise<OpenedFile | null> {

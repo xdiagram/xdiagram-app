@@ -10,6 +10,7 @@
 
 mod adapters;
 mod cache;
+pub mod folders;
 pub mod lookup;
 mod migrations;
 mod names;
@@ -117,12 +118,16 @@ pub struct CodeIndex {
 /// the cache of `key` (the database's key) and the result is saved there. `stop` is asked between
 /// files; when it says yes, indexing ends with [`AppError::Cancelled`].
 pub fn index_code(root: &Path, schema: &DatabaseSchema, cache_dir: Option<&Path>, key: &str, stop: &(dyn Fn() -> bool + Sync)) -> Result<CodeIndex, AppError> {
+    index_names(root, SchemaNames::new(schema), cache_dir, key, stop)
+}
+
+/// [`index_code`] against tables given by name (the app sends the tables it shows).
+pub fn index_names(root: &Path, names: SchemaNames, cache_dir: Option<&Path>, key: &str, stop: &(dyn Fn() -> bool + Sync)) -> Result<CodeIndex, AppError> {
     let root = root.canonicalize().map_err(|e| AppError::Invalid(format!("The code folder {} cannot be opened: {e}", root.display())))?;
     if !root.is_dir() {
         return Err(AppError::Invalid(format!("{} is not a folder", root.display())));
     }
     let root_text = root.to_string_lossy().into_owned();
-    let names = SchemaNames::new(schema);
     let (files, truncated) = walk::walk(&root, stop)?;
     let cache_file = cache_dir.map(|d| cache::path(d, key, &root_text));
     let old = cache_file.as_deref().map(|p| cache::Cache::load(p, &root_text)).unwrap_or_default();

@@ -174,6 +174,22 @@
       <p class="hint">MySQL reads the tables of the database above.</p>
     }
 
+    <fieldset class="code">
+      <legend>Linked code</legend>
+      <div class="row">
+        <label class="grow">
+          <span>Code folder (optional)</span>
+          <input name="codePath" [value]="draft.codePath" readonly [title]="draft.codePath"
+            placeholder="None: the local clone of this database's code" />
+        </label>
+        <button type="button" class="browse" (click)="pickCode()">Choose…</button>
+        @if (draft.codePath) {
+          <button type="button" class="browse" (click)="draft.codePath = ''" title="Unlink the folder" aria-label="Unlink the folder">×</button>
+        }
+      </div>
+      <p class="hint">Shows which files read and write each table and column (Code tab), and warns in migrations about code a change would break. The folder is only read, on this computer.</p>
+    </fieldset>
+
     <fieldset class="agents">
       <legend>
         <label class="check">

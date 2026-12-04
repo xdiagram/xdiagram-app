@@ -21,6 +21,8 @@ export interface ConnectionProfile {
   ssh: SshSettings | null;
   /** Whether AI agents may use this connection through xdiagram-mcp, and how much they may read. */
   mcp: McpSettings;
+  /** The local code folder linked to this database (empty: none); chosen in the dialog only. */
+  codePath: string;
 }
 
 /**
@@ -30,6 +32,8 @@ export interface ConnectionProfile {
 export interface McpSettings {
   enabled: boolean;
   data: McpDataAccess;
+  /** Agents may save action flows into the linked code folder's docs/flows/. */
+  writeFlows: boolean;
 }
 
 export type McpDataAccess = "schema" | "masked" | "full";
@@ -37,7 +41,7 @@ export type McpDataAccess = "schema" | "masked" | "full";
 export const MCP_DATA_ACCESS: McpDataAccess[] = ["schema", "masked", "full"];
 
 export function newMcp(): McpSettings {
-  return { enabled: false, data: "masked" };
+  return { enabled: false, data: "masked", writeFlows: false };
 }
 
 /** Anything unexpected keeps agents out (xdiagram-mcp reads the file the same way). */
@@ -46,6 +50,7 @@ function normalizeMcp(m: unknown): McpSettings {
   return {
     enabled: v.enabled === true,
     data: MCP_DATA_ACCESS.includes(v.data as McpDataAccess) ? (v.data as McpDataAccess) : "masked",
+    writeFlows: v.writeFlows === true,
   };
 }
 
@@ -103,6 +108,7 @@ export function newProfile(engine: Engine = "postgres"): ConnectionProfile {
     path: "",
     ssh: null,
     mcp: newMcp(),
+    codePath: "",
   };
 }
 
@@ -115,6 +121,7 @@ export function normalizeProfile(p: Partial<ConnectionProfile> & { id: string })
     path: p.path ?? "",
     ssh: p.ssh ? { ...newSsh(), ...p.ssh } : null,
     mcp: normalizeMcp(p.mcp),
+    codePath: typeof p.codePath === "string" ? p.codePath : "",
   };
 }
 

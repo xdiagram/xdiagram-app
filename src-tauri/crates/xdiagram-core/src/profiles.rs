@@ -38,6 +38,8 @@ pub enum DataAccess {
 pub struct McpAccess {
     pub enabled: bool,
     pub data: DataAccess,
+    /// Agents may save action flows (Markdown) into the linked code folder's `docs/flows/`.
+    pub write_flows: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub struct ConnectionProfile {
     pub path: String,
     pub ssh: Option<SshSettings>,
     pub mcp: McpAccess,
+    /// The local code folder linked to this database (empty: none).
+    pub code_path: String,
 }
 
 /// `ENGINES` in `profiles.service.ts`: default port, user and database of a new profile.
@@ -112,6 +116,7 @@ impl ConnectionProfile {
         let mcp = v.get("mcp").map_or_else(McpAccess::default, |m| McpAccess {
             enabled: m.get("enabled").and_then(Value::as_bool).unwrap_or(false),
             data: parse_enum(m.get("data")).unwrap_or_default(),
+            write_flows: m.get("writeFlows").and_then(Value::as_bool).unwrap_or(false),
         });
         Some(ConnectionProfile {
             name: text(v.get("name")).unwrap_or_default(),
@@ -129,6 +134,7 @@ impl ConnectionProfile {
             path: text(v.get("path")).unwrap_or_default(),
             ssh,
             mcp,
+            code_path: text(v.get("codePath")).unwrap_or_default(),
             id,
         })
     }
@@ -259,11 +265,11 @@ mod tests {
         let old = serde_json::json!({ "id": "x", "name": "", "host": "h", "port": 5432, "database": "d", "user": "u", "sslMode": "prefer", "schemas": [] });
         let p = ConnectionProfile::from_json(&old).unwrap();
         assert_eq!((p.engine, p.path.as_str(), p.ssh.is_none()), (Engine::Postgres, "", true));
-        assert_eq!(p.mcp, McpAccess { enabled: false, data: DataAccess::Masked }, "agents are off until turned on");
+        assert_eq!(p.mcp, McpAccess { enabled: false, data: DataAccess::Masked, write_flows: false }, "agents are off until turned on");
         let mysql = ConnectionProfile::from_json(&serde_json::json!({ "id": "m", "engine": "mysql" })).unwrap();
         assert_eq!((mysql.port, mysql.user.as_str(), mysql.host.as_str()), (3306, "root", "localhost"));
         let on = ConnectionProfile::from_json(&serde_json::json!({ "id": "o", "mcp": { "enabled": true, "data": "schema" } })).unwrap();
-        assert_eq!(on.mcp, McpAccess { enabled: true, data: DataAccess::Schema });
+        assert_eq!(on.mcp, McpAccess { enabled: true, data: DataAccess::Schema, write_flows: false });
         let odd = ConnectionProfile::from_json(&serde_json::json!({ "id": "q", "mcp": { "enabled": "yes", "data": "everything" } })).unwrap();
         assert_eq!(odd.mcp, McpAccess::default(), "anything unexpected keeps agents out");
         assert!(ConnectionProfile::from_json(&serde_json::json!({ "name": "no id" })).is_none());

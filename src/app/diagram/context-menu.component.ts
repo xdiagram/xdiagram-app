@@ -16,6 +16,8 @@ export interface CanvasMenuState {
   canBrowse: boolean;
   /** Selected tables the menu acts on (more than one: the selection menu). */
   count: number;
+  /** Files of the linked code that use the table; null without a linked folder. */
+  codeFiles: number | null;
 }
 
 export type CanvasMenuAction =
@@ -24,6 +26,7 @@ export type CanvasMenuAction =
   | { kind: "addColumn" }
   | { kind: "color"; color: string | null }
   | { kind: "reveal" }
+  | { kind: "code" }
   | { kind: "browse" }
   | { kind: "profile" }
   | { kind: "query" }
@@ -103,6 +106,9 @@ export type CanvasMenuAction =
       }
       <button type="button" role="menuitem" (click)="pick({ kind: 'joinPathTo' })" title="Type the other table: the best ways to join them">Find join path to…</button>
       <button type="button" role="menuitem" (click)="pick({ kind: 'reveal' })">Reveal in editor</button>
+      @if (state().codeFiles !== null) {
+        <button type="button" role="menuitem" (click)="pick({ kind: 'code' })">Used in code<kbd>{{ state().codeFiles ? state().codeFiles + " files" : "none" }}</kbd></button>
+      }
       <button type="button" role="menuitem" (click)="pick({ kind: 'hide' })">Hide from diagram</button>
       <button type="button" role="menuitem" (click)="pick({ kind: 'isolate' })">Show only this &amp; related</button>
       <button type="button" role="menuitem" (click)="pick({ kind: 'copy' })">Copy name</button>

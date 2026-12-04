@@ -17,6 +17,7 @@ import type { RelationCheck } from "../core/tauri-api.service";
 import type { Point, Viewport } from "../persistence/layout.service";
 import { BrowserStore } from "../state/browser.store";
 import { CanvasActions } from "../state/canvas-actions";
+import { CodeStore } from "../state/code.store";
 import { LintStore } from "../state/lint.store";
 import { QueryStore } from "../state/query.store";
 import { ThemeService } from "../core/theme.service";
@@ -344,6 +345,7 @@ export class DiagramComponent implements DiagramHandle {
   private readonly modules = inject(ModulesStore);
   protected readonly joinPaths = inject(JoinPathStore);
   private readonly lint = inject(LintStore);
+  private readonly code = inject(CodeStore);
   private readonly query = inject(QueryStore);
   private readonly theme = inject(ThemeService);
   private readonly settings = inject(SettingsService);
@@ -488,6 +490,12 @@ export class DiagramComponent implements DiagramHandle {
       this.lint.byTable();
       this.lint.showOnDiagram();
       if (this.stage) untracked(() => this.applyLintMarkers());
+    });
+
+    // Linked code: a badge with the number of files that use each table.
+    effect(() => {
+      this.code.summaries();
+      if (this.stage) untracked(() => this.applyCodeMarkers());
     });
 
     // A newly opened (or re-arranged) document restores its viewport, or fits to screen.
@@ -658,6 +666,7 @@ export class DiagramComponent implements DiagramHandle {
     // Both clear themselves while exporting (reused nodes may carry badges or live rates).
     this.applyOverlay();
     this.applyLintMarkers();
+    this.applyCodeMarkers();
 
     const pending = this.renameWhenVisible;
     const created = pending ? this.scene.tables.get(pending) : undefined;
@@ -1028,7 +1037,7 @@ export class DiagramComponent implements DiagramHandle {
       this.applyHighlight();
       this.store.reveal(current().table.line);
     });
-    return { sig, node, body, glow, title, rate, rows: null, lint: null, skeleton: null, label: null, shown: true, level: "far" };
+    return { sig, node, body, glow, title, rate, rows: null, lint: null, code: null, skeleton: null, label: null, shown: true, level: "far" };
   }
 
   /** A table's rows, created the first time it is shown up close. */
@@ -1232,6 +1241,7 @@ export class DiagramComponent implements DiagramHandle {
       world,
       canBrowse: !!table && this.browser.canBrowse(),
       count: table ? this.selection.size : 0,
+      codeFiles: table && this.code.index() ? (this.code.summaries().get(table.id)?.files ?? 0) : null,
     });
   }
 
@@ -1270,6 +1280,9 @@ export class DiagramComponent implements DiagramHandle {
         break;
       case "reveal":
         if (box) this.store.reveal(box.table.line, { show: true, focus: true });
+        break;
+      case "code":
+        if (box) this.code.reveal(box.table.id);
         break;
       case "browse":
         if (box) this.browser.show(box.table.id);
@@ -1590,6 +1603,48 @@ export class DiagramComponent implements DiagramHandle {
       badge.on("mouseleave", () => this.tooltip.set(null));
       node.add(badge);
       view.lint = badge;
+    }
+    this.layer.batchDraw();
+  }
+
+  // ------------------------------------------------------------------ linked code
+
+  /** `</> n` on the top-left corner of each table some code uses; a click shows that code. */
+  private applyCodeMarkers(): void {
+    if (!this.scene) return;
+    const sums = this.exporting ? new Map() : this.code.summaries();
+    for (const [id, view] of this.tableViews) {
+      view.code?.destroy();
+      view.code = null;
+      const s = sums.get(id);
+      const box = this.scene.tables.get(id);
+      if (!s?.files || !box) continue;
+      const label = `</> ${s.files > 99 ? "99+" : s.files}`;
+      const text = new Konva.Text({ x: 6, y: 0, height: 16, verticalAlign: "middle", text: label, fontFamily: MONO_FAMILY, fontSize: 9.5, fontStyle: "700", fill: "#ffffff", listening: false });
+      const w = text.getTextWidth() + 12;
+      const badge = new Konva.Group({ x: -6, y: -10, name: "code" });
+      badge.add(new Konva.Rect({ width: w, height: 16, cornerRadius: 8, fill: s.writes ? "#b45309" : "#2563eb", stroke: this.palette.tableBody, strokeWidth: 1.5 }), text);
+      badge.on("mouseenter", () => {
+        this.setCursor("pointer");
+        const pointer = this.stage?.getPointerPosition();
+        if (!pointer) return;
+        const hostW = this.hostRef().nativeElement.clientWidth;
+        const lines = [`${s.files} file${s.files === 1 ? "" : "s"} name it`];
+        if (s.writes) lines.push(`${s.writes} write it`);
+        if (s.reads) lines.push(`${s.reads} read it`);
+        this.tooltip.set({ x: Math.min(pointer.x + 14, hostW - 350), y: pointer.y + 16, title: `Code · ${box.table.label}`, lines, note: "Click to see where" });
+      });
+      badge.on("mouseleave", () => {
+        this.setCursor("");
+        this.tooltip.set(null);
+      });
+      badge.on("click tap", (evt) => {
+        evt.cancelBubble = true;
+        this.tooltip.set(null);
+        this.code.reveal(id);
+      });
+      view.node.add(badge);
+      view.code = badge;
     }
     this.layer.batchDraw();
   }
@@ -2056,6 +2111,8 @@ interface TableView {
   /** Created the first time the table is drawn up close. */
   rows: Konva.Group | null;
   lint: Konva.Group | null;
+  /** The linked code's badge (see `applyCodeMarkers`). */
+  code: Konva.Group | null;
   /** Mid zoom: row dividers and a large name instead of the rows (created on first use). */
   skeleton: Konva.Shape | null;
   label: Konva.Text | null;

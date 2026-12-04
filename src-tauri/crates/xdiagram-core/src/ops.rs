@@ -17,6 +17,8 @@ use crate::error::AppError;
 pub enum Interrupt {
     Postgres(tokio_postgres::CancelToken, MakeRustlsConnect),
     Sqlite(rusqlite::InterruptHandle),
+    /// Work on a blocking thread that checks this flag (code indexing).
+    Flag(std::sync::Arc<std::sync::atomic::AtomicBool>),
 }
 
 struct Op {
@@ -79,6 +81,7 @@ pub fn cancel(op_id: &str) -> bool {
                 let _ = token.cancel_query(tls).await;
             }),
             Interrupt::Sqlite(handle) => handle.interrupt(),
+            Interrupt::Flag(flag) => flag.store(true, std::sync::atomic::Ordering::Relaxed),
         }
     }
     true
