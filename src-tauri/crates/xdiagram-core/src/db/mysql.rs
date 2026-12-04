@@ -173,6 +173,17 @@ fn strip_outer(s: &str) -> String {
     if chars.len() < 2 { String::new() } else { chars[1..chars.len() - 1].iter().collect() }
 }
 
+/// Whether `information_schema.statistics` has the `expression` column (MySQL 8.0.13+).
+async fn has_statistics_expression(conn: &mut Conn) -> Result<bool, AppError> {
+    let n: Option<i64> = conn
+        .query_first(
+            "select count(*) from information_schema.columns
+             where table_schema = 'information_schema' and table_name = 'STATISTICS' and column_name = 'EXPRESSION'",
+        )
+        .await?;
+    Ok(n.unwrap_or(0) > 0)
+}
+
 pub async fn fetch_schema_json(conn: &mut Conn) -> Result<DatabaseSchema, AppError> {
     let db = current_database(conn).await?;
     let mut schema = DatabaseSchema::default();
@@ -237,20 +248,25 @@ pub async fn fetch_schema_json(conn: &mut Conn) -> Result<DatabaseSchema, AppErr
         schema.enums.push(Enum { name: enum_name(&text(r, 0).unwrap_or_default(), &text(r, 1).unwrap_or_default()), schema_name: String::new(), values });
     }
 
-    // Indexes that are not backing a PK / FK / UNIQUE constraint.
+    // Indexes that are not backing a PK / FK / UNIQUE constraint. No CTE (MySQL 5.7 has none),
+    // and `statistics.expression` (functional indexes) only where it exists: MySQL 8.0.13+,
+    // not 5.7 or MariaDB.
+    let expression = if has_statistics_expression(conn).await? { "replace(st.expression, '`', '')" } else { "null" };
     let rows: Vec<Row> = conn
         .exec(
-            "with pk_fk_uniques as (
-               select constraint_name, table_name from information_schema.table_constraints where table_schema = ?
-             )
-             select st.table_name, case when st.non_unique = 0 then 1 else 0 end, st.index_name, st.column_name,
-                    st.sub_part, st.index_type, replace(st.expression, '`', '')
-             from information_schema.statistics st
-             where st.table_schema = ?
-               and st.index_name not in (select constraint_name from pk_fk_uniques pfu where pfu.table_name = st.table_name)
-               and st.index_type in ('BTREE', 'HASH')
-             group by st.table_name, st.non_unique, st.index_name, st.column_name, st.sub_part, st.index_type, st.expression, st.seq_in_index
-             order by st.index_name, st.seq_in_index",
+            format!(
+                "select st.table_name, case when st.non_unique = 0 then 1 else 0 end, st.index_name, st.column_name,
+                        st.sub_part, st.index_type, {expression}
+                 from information_schema.statistics st
+                 where st.table_schema = ?
+                   and st.index_name not in (
+                     select tc.constraint_name from information_schema.table_constraints tc
+                     where tc.table_schema = ? and tc.table_name = st.table_name
+                   )
+                   and st.index_type in ('BTREE', 'HASH')
+                 group by st.table_name, st.non_unique, st.index_name, st.column_name, st.sub_part, st.index_type, {expression}, st.seq_in_index
+                 order by st.index_name, st.seq_in_index"
+            ),
             (&db, &db),
         )
         .await?;
@@ -332,6 +348,9 @@ pub async fn fetch_schema_json(conn: &mut Conn) -> Result<DatabaseSchema, AppErr
              join information_schema.key_column_usage kcu
                on rc.constraint_name = kcu.constraint_name and rc.table_name = kcu.table_name and rc.constraint_schema = kcu.table_schema
              where rc.constraint_schema = ?
+               -- Only the connection's database is read: a key to a table in another database
+               -- has nothing to point at (the connector attached it to a same-named table here).
+               and kcu.referenced_table_schema = rc.constraint_schema
              group by rc.constraint_name, rc.table_name, kcu.referenced_table_name, rc.update_rule, rc.delete_rule
              order by rc.table_name, rc.constraint_name",
             (&db,),

@@ -421,6 +421,9 @@ connector on purpose where the connector is buggy:
   the primary key, marked each column of a composite primary key or unique index `[pk]` / `[unique]`
   on its own, listed `INCLUDE` columns as keys, escaped `&` and `<` in column names, and dropped
   the indexes of tables named `dt…`.
+- MySQL indexes are read without a CTE, and functional index expressions only where the server has
+  them (MySQL 8.0.13+), so MySQL 5.7 and MariaDB can be read. A foreign key to a table in another
+  database is left out; the connector attached it to a same-named table in this one.
 - Backtick-quoted identifiers inside expressions (MySQL CHECK clauses, SQLite) are unquoted. DBML
   delimits expressions with backticks, so the connector's MySQL output does not parse.
 
