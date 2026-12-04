@@ -168,6 +168,18 @@ export class BrowserStore {
     else void this.restoreThenLoad(tableId);
   }
 
+  /**
+   * Opens a table with a given filter, starting a new trail (a result of "Find a value in all
+   * tables"). The table's remembered filter is left alone.
+   */
+  showWhere(tableId: string, where: GroupNode): void {
+    if (!this.canBrowse()) return;
+    this.mode.set("rows");
+    this.history.set([{ tableId, where, sort: [], offset: 0 }]);
+    this.open.set(true);
+    void this.load();
+  }
+
   private async restoreThenLoad(tableId: string): Promise<void> {
     const key = this.workspace.databaseKey();
     const remembered = key ? await this.memory.table(key, tableId) : null;

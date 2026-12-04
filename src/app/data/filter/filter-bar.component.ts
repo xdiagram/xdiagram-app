@@ -141,6 +141,10 @@ interface Editing {
       <label class="cs" title="Match upper and lower case exactly">
         <input type="checkbox" [checked]="!!s.cs" (change)="setSearchCs($any($event.target).checked)" /> Aa
       </label>
+      @if (everywhere()) {
+        <button type="button" class="everywhere" title="Look for this text in every table of the database"
+          (click)="searchEverywhere.emit({ text: searchText(), cs: !!s.cs })">All tables</button>
+      }
     }
     @if (editing(); as e) {
       <div class="scrim" (click)="cancel()"></div>
@@ -249,6 +253,8 @@ interface Editing {
     .search.on { border-color: var(--accent); }
     .cs { display: flex; align-items: center; gap: 3px; color: var(--text-muted); cursor: pointer; }
     .cs input { margin: 0; }
+    .everywhere { font: inherit; font-size: 12px; border: 0; background: none; color: var(--accent); padding: 0 2px; cursor: pointer; white-space: nowrap; }
+    .everywhere:hover { text-decoration: underline; }
     .scrim { position: fixed; inset: 0; z-index: 19; }
     .editor { position: fixed; z-index: 20; min-width: 320px; max-width: min(640px, calc(100vw - 16px)); padding: 10px; background: var(--panel);
       border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-md); display: flex; flex-direction: column; gap: 8px; }
@@ -295,6 +301,9 @@ export class FilterBarComponent {
   /** Whether the facet panel is shown (null: no Facets button). */
   readonly facetsOpen = input<boolean | null>(null);
   readonly facetsToggle = output<void>();
+  /** Offers the search box's text to "Find a value in all tables" (the parent runs it). */
+  readonly everywhere = input(false);
+  readonly searchEverywhere = output<{ text: string; cs: boolean }>();
 
   protected readonly editing = signal<Editing | null>(null);
   private readonly issueById = computed(() => new Map(this.issues().map((i) => [i.node, i.message])));

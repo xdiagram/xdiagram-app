@@ -258,7 +258,7 @@
 }
 
 @if (paletteOpen()) {
-  <app-command-palette [items]="paletteExtras().concat(paletteItems())" [initialQuery]="paletteQuery()" [provider]="pathProvider"
+  <app-command-palette [items]="paletteExtras().concat(paletteItems())" [initialQuery]="paletteQuery()" [provider]="paletteProvider"
     (closed)="paletteOpen.set(false)" />
 }
 
@@ -281,6 +281,10 @@
 @if (schemaDetailsOpen() && store.schemaChanges(); as report) {
   <app-schema-changes-dialog [report]="report" (closed)="schemaDetailsOpen.set(false)"
     (table)="schemaDetailsOpen.set(false); goTo($event)" />
+}
+
+@if (findValue.open()) {
+  <app-find-value-dialog (closed)="findValue.open.set(false)" />
 }
 
 @if (compareOpen()) {

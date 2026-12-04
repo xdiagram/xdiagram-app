@@ -79,6 +79,8 @@ every change made on the canvas is an edit to it.
     and a count of the matching rows. Each table's filter and sort are remembered per database.
     - Search all columns, with the matches highlighted, or type the whole filter as one line of
       text with suggestions.
+    - **Find a value in all tables** when you do not know which table holds it (see "Filtering
+      rows" below).
     - Pick values from a list with their counts, or a referenced row by its name.
     - Save named filters, copy the filter or the rows as SQL, and export the rows as CSV or JSON.
     - Filter by related rows ("users with no orders", "with at least 3 orders over 100"), compare
@@ -238,6 +240,24 @@ box removes that column's filter):
 Text, enum and JSON columns are matched with "contains". Number, date and UUID columns are matched
 exactly when the text is one of their values, so an index can help. Matches are highlighted in the
 grid, and so are the values of contains, starts with, ends with and = conditions in their column.
+
+**Find a value in all tables.** When you have a value (an id, a code, an email) and do not know
+which table holds it: Ctrl+K → **Find a value in all tables…**, or type `find <value>` in the
+palette, or click **All tables** next to a table's search box. Every table is searched on one
+connection, smallest first, and the tables holding the value are listed as they are found, with the
+matching rows per column.
+
+- **Contains** matches like the search box above. **Exact value** compares whole values, so an
+  index on the column can serve it; use it for ids on large tables. Boolean and binary columns are
+  never searched, and a table with no column that could hold the value is skipped without a query.
+- Click a table to see its matching rows in the data browser, or a column to see the rows with the
+  value in that column. **Show only these tables** hides every other table on the diagram.
+- Each table gets the query time limit from Settings. Tables that take longer (or fail) are listed
+  under "not searched", and can be searched again with four times the limit. **Cancel** stops the
+  search and keeps what was found.
+- Views are left out unless **Views too** is ticked. Hidden tables are searched unless **Visible
+  tables only** is ticked.
+- Read-only: one SELECT per table, the value always a bound parameter.
 
 **As text.** **Text** opens the whole filter as one line, for example
 `role = admin and (created_at: last 7 days or email ~ gmail)`.

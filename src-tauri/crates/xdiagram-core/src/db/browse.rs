@@ -514,6 +514,21 @@ pub async fn pg_row_estimate(client: &Client, schema: &str, table: &str) -> Resu
         .unwrap_or(0.0))
 }
 
+/// Planner estimates of every table's row count, by `(schema, table)`: one query, for ordering
+/// work over many tables.
+pub async fn pg_row_estimates(client: &Client) -> Result<std::collections::HashMap<(String, String), f64>, AppError> {
+    Ok(client
+        .query(
+            "SELECT n.nspname::text, c.relname::text, GREATEST(c.reltuples, 0)::float8 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema')",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| ((r.get(0), r.get(1)), r.get(2)))
+        .collect())
+}
+
 /// Runs one SELECT whose columns are all text, in a read-only transaction with a timeout.
 pub async fn pg_fetch_text(client: &mut Client, sql: &str, params: &[String], timeout_s: u32) -> Result<Vec<Vec<Option<String>>>, AppError> {
     let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = params.iter().map(|v| v as &(dyn tokio_postgres::types::ToSql + Sync)).collect();

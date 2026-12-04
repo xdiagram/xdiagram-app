@@ -506,6 +506,18 @@ pub async fn row_estimate(client: &mut MsClient, schema: &str, table: &str) -> R
     .unwrap_or(0) as f64)
 }
 
+/// Row counts of every table, by `(schema, table)`: one query, for ordering work over many tables.
+pub async fn row_estimates(client: &mut MsClient) -> Result<std::collections::HashMap<(String, String), f64>, AppError> {
+    let found = rows(
+        client,
+        "SELECT s.name, o.name, CAST(SUM(p.rows) AS BIGINT) FROM sys.partitions p JOIN sys.objects o ON o.object_id = p.object_id
+         JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.type = 'U' AND p.index_id IN (0, 1) GROUP BY s.name, o.name",
+        &[],
+    )
+    .await?;
+    Ok(found.iter().filter_map(|r| Some(((s(r, 0)?, s(r, 1)?), r.try_get::<i64, _>(2).ok().flatten().unwrap_or(0) as f64))).collect())
+}
+
 /// Runs one SELECT whose columns are all NVARCHAR (see `Dialect::select_text`), with a time limit.
 /// Only generated SELECTs reach this; SQL Server has no read-only transaction mode to add.
 pub async fn fetch_text(client: &mut MsClient, sql: &str, params: &[String], timeout_s: u64) -> Result<Vec<Vec<Option<String>>>, AppError> {

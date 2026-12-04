@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod connect;
 pub mod dispatch;
 pub mod filter;
+pub mod find;
 pub mod introspect;
 pub mod mssql;
 pub mod mysql;

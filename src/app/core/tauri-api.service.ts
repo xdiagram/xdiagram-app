@@ -450,6 +450,50 @@ export interface RelatedResult {
 }
 
 /** Typed wrappers around the Rust commands in `src-tauri/src/commands.rs`. */
+/** A table to look for a value in (Rust `find.rs`). */
+export interface FindTable {
+  schema: string;
+  table: string;
+}
+
+export interface FindRequest {
+  text: string;
+  /** The whole value (`=`) instead of text that contains it. */
+  exact: boolean;
+  /** Case-sensitive (contains only). */
+  cs: boolean;
+  tables: FindTable[];
+  /** Time limit per table. */
+  timeoutSecs?: number;
+}
+
+export interface ColumnHit {
+  name: string;
+  /** Rows whose value in this column matches. */
+  count: number;
+  /** Matched as the whole value, not as text containing it. */
+  equal: boolean;
+}
+
+/** What searching one table found; `skipped`: no column could hold the value. */
+export interface TableHit {
+  schema: string;
+  table: string;
+  status: "matched" | "none" | "skipped" | "timedOut" | "failed";
+  /** Rows matching in any column. */
+  rows: number;
+  columns: ColumnHit[];
+  /** Why the table was not searched. */
+  message: string | null;
+  elapsedMs: number;
+}
+
+export interface FindSummary {
+  tables: number;
+  matched: number;
+  elapsedMs: number;
+}
+
 @Injectable({ providedIn: "root" })
 export class TauriApi {
   /** Open "trust this SSH server?" questions, so parallel commands ask only once. */
@@ -572,6 +616,19 @@ export class TauriApi {
   /** How many rows match a browse request's filter, counted up to `cap` (time-limited). */
   countRows(input: ConnectionInput, request: { request: BrowseRequest; cap?: number }, opId?: string): Promise<CountResult> {
     return this.db("count_rows", { input, request, opId });
+  }
+
+  /**
+   * Looks for a value in every table of the request (read-only, one time-limited statement per
+   * table). Each table's outcome arrives through `onFindValue` as it is known.
+   */
+  findValue(input: ConnectionInput, request: FindRequest, opId: string): Promise<FindSummary> {
+    return this.db("find_value", { input, request, opId });
+  }
+
+  /** One table's outcome of a running `findValue`, tagged with the run's `opId`. */
+  onFindValue(callback: (event: { opId: string; hit: TableHit }) => void): Promise<UnlistenFn> {
+    return listen<{ opId: string; hit: TableHit }>("xdiagram://find-value", (e) => callback(e.payload));
   }
 
   /** The rows a browse request's filter matches, whole values, up to 50,000 (read-only). */

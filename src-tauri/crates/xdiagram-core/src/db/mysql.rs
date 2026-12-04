@@ -571,6 +571,13 @@ pub async fn row_estimate(conn: &mut Conn, db: &str, table: &str) -> Result<f64,
     Ok(r.as_ref().and_then(|r| int(r, 0)).unwrap_or(0) as f64)
 }
 
+/// Estimated row counts of a database's tables, by table name: one query, for ordering work
+/// over many tables.
+pub async fn row_estimates(conn: &mut Conn, db: &str) -> Result<std::collections::HashMap<String, f64>, AppError> {
+    let rows: Vec<Row> = conn.exec("select table_name, table_rows from information_schema.tables where table_schema = ? and table_type = 'BASE TABLE'", (db,)).await?;
+    Ok(rows.iter().filter_map(|r| Some((text(r, 0)?, int(r, 1).unwrap_or(0) as f64))).collect())
+}
+
 /// Runs one SELECT in a read-only transaction (time-limited where the server supports it) and
 /// returns its cells as text.
 pub async fn fetch_text(conn: &mut Conn, sql: &str, params: &[String], timeout_ms: u32) -> Result<Vec<Vec<Option<String>>>, AppError> {

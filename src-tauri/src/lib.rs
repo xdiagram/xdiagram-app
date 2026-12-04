@@ -60,6 +60,7 @@ pub fn run() {
             commands::join_path_sql,
             commands::browse_table,
             commands::count_rows,
+            commands::find_value,
             commands::value_counts,
             commands::describe_table,
             commands::filter_sql,

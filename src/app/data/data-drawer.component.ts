@@ -18,6 +18,7 @@ import type { FkSource, SavedSource, ValueSource } from "../filter/pickers";
 import { ProfileViewComponent } from "./profile-view.component";
 import { QueryViewComponent } from "./query-view.component";
 import { QueryStore } from "../state/query.store";
+import { FindValueStore } from "../state/find-value.store";
 import { RowGraphStore } from "../state/row-graph.store";
 import { WorkloadStore } from "../state/workload.store";
 import { WorkspaceStore, isCancelled } from "../state/workspace.store";
@@ -106,7 +107,8 @@ function readHeight(): number {
         <app-filter-bar [columns]="store.columns()" [engine]="store.engine()" [tree]="cur.where" [issues]="store.issues()"
           (treeChange)="store.setWhere($event)" [textOpen]="textOpen()" (textToggle)="toggleText()" [values]="valueSource" [fk]="fkSource"
           [facetsOpen]="facetsOpen()" (facetsToggle)="toggleFacets()"
-          [saved]="savedSource" [sort]="cur.sort" [canCopy]="true" (copy)="copyFilter($event)" [rels]="store.relOptions()" [relColumns]="relColumns" />
+          [saved]="savedSource" [sort]="cur.sort" [canCopy]="true" (copy)="copyFilter($event)" [rels]="store.relOptions()" [relColumns]="relColumns"
+          [everywhere]="true" (searchEverywhere)="findValue.show($event.text, $event.cs)" />
         @if (textOpen()) {
           <app-expression-box [columns]="store.columns()" [engine]="store.engine()" [tree]="cur.where" [history]="store.expressionHistory()"
             [values]="knownValues" [rels]="store.relContext()" (treeChange)="store.setWhere($event)" (used)="store.rememberExpression($event)" />
@@ -375,6 +377,7 @@ function readHeight(): number {
 export class DataDrawerComponent {
   protected readonly store = inject(BrowserStore);
   protected readonly rowGraph = inject(RowGraphStore);
+  protected readonly findValue = inject(FindValueStore);
   private readonly workspace = inject(WorkspaceStore);
   private readonly workload = inject(WorkloadStore);
   private readonly injector = inject(Injector);

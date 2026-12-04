@@ -43,6 +43,10 @@ import { ModulesStore } from "./state/modules.store";
 import { JoinPathStore } from "./state/join-path.store";
 import { ReportService } from "./core/report.service";
 import { parsePathQuery, pathCandidates, matchTables } from "./paths/path-query";
+import { FindValueDialogComponent } from "./find/find-value-dialog.component";
+import { parseFindQuery } from "./find/find-value";
+import { FindValueStore } from "./state/find-value.store";
+import { fuzzyFilter } from "./palette/fuzzy";
 import { WorkspaceStore } from "./state/workspace.store";
 
 const EDITOR_WIDTH_KEY = "xdiagram.editorWidth";
@@ -95,6 +99,7 @@ function writePref(key: string, value: string): void {
     TabStripComponent,
     RowGraphComponent,
     FlowViewerComponent,
+    FindValueDialogComponent,
   ],
   templateUrl: "./app.component.html",
   styleUrl: "./app.component.css",
@@ -114,6 +119,7 @@ export class AppComponent {
   private readonly query = inject(QueryStore);
   protected readonly browser = inject(BrowserStore);
   protected readonly rowGraph = inject(RowGraphStore);
+  protected readonly findValue = inject(FindValueStore);
   protected readonly connectOpen = signal(false);
   protected readonly exportOpen = signal(false);
   protected readonly viewsOpen = signal(false);
@@ -165,6 +171,7 @@ export class AppComponent {
     cmd("import-paste", "Import SQL DDL (paste)…", () => this.store.importRequest.set({ text: "", path: null, name: "Pasted SQL" }), "Import");
     cmd("refresh", "Refresh from database", () => void this.store.refresh(), "Ctrl+R", db);
     cmd("discard-db-edits", "Discard DBML edits (use the database schema)", () => void this.store.discardDbEdits(), "Database", db && this.store.dirty());
+    cmd("find-value", "Find a value in all tables…", () => this.findValue.show(), "Data · or type: find <value>", db);
     cmd("xray", this.workload.enabled() ? "Turn off X-ray" : "Turn on X-ray", () => void this.workload.toggle(), "Ctrl+Shift+X", this.xrayAvailable());
     cmd("code", "Show code using the tables", () => this.code.revealRequests.update((n) => n + 1), "Linked code", db);
     cmd("code-flows", "Show action flows (docs/flows)", () => this.code.showFlows(), "Linked code flows mermaid", db);
@@ -330,6 +337,18 @@ export class AppComponent {
     }));
   };
 
+  /**
+   * What the palette shows for text that is a query of its own: `path a → b`, or `find <value>`
+   * (the search in all tables first, then the commands the text also matches, like "Find modules").
+   */
+  protected readonly paletteProvider = (query: string): PaletteItem[] | null => {
+    const value = this.findValue.canFind() ? parseFindQuery(query) : null;
+    if (value === null) return this.pathProvider(query);
+    const find: PaletteItem = { id: "find-value:run", kind: "command", label: `Find “${value}” in all tables`, detail: "Data", run: () => this.findValue.show(value) };
+    const commands = this.paletteItems().filter((i) => i.kind === "command");
+    return [find, ...fuzzyFilter(query, commands, (i) => i.label, 20).map((r) => r.item)];
+  };
+
   /** Shows the Modules panel; finds the modules the first time. */
   protected async findModules(): Promise<void> {
     this.sidebarTab.set("modules");
@@ -460,6 +479,7 @@ export class AppComponent {
       this.connectOpen() ||
       this.schemaDetailsOpen() ||
       this.compareOpen() ||
+      this.findValue.open() ||
       !!this.store.importRequest() ||
       !!this.store.sampleDataFor()
     );

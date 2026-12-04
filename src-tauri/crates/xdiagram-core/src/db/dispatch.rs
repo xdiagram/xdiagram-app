@@ -8,7 +8,11 @@ use super::browse::{
     CountResult,
 };
 use super::catalog::{Catalog, TableInfo, TableMeta};
-use super::run::{run, Ran, Stmt};
+use super::run::{mssql_run, mysql_run, pg_run, run, settle, sqlite_run, Ran, RunError, Stmt};
+use super::find::{self, FindRequest, FindSummary, FindTable, HitStatus, TableHit};
+use super::browse::pg_row_estimates;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use super::values::{finish_values, plan_values, ValuesRequest, ValuesResult};
 use super::filter::{tables_used, FilterNode};
 use super::profile::{profile_columns, sample_sql, ProfileRequest, TableProfile, DEFAULT_SAMPLE, MAX_SAMPLE};
@@ -542,6 +546,175 @@ pub async fn related_rows(input: &ConnectionInput, req: RelatedRequest) -> Resul
     Ok(RelatedResult { results, elapsed_ms: started.elapsed().as_millis() as u64 })
 }
 
+/// "Find a value in all tables": searches the request's tables one after the other on one
+/// connection, read-only, smallest first, and hands each table's outcome to `on_hit` as it is
+/// known. A table that times out or fails is reported and the search goes on.
+pub async fn find_value(input: &ConnectionInput, req: FindRequest, on_hit: Arc<dyn Fn(TableHit) + Send + Sync>) -> Result<FindSummary, AppError> {
+    req.check()?;
+    let started = Instant::now();
+    let d = Dialect::from(input.engine);
+    let timeout = limit(req.timeout_secs, 15);
+    let tables = req.tables.clone();
+    let mut matched = 0;
+    let mut emit = |hit: TableHit| {
+        matched += usize::from(hit.status == HitStatus::Matched);
+        on_hit(hit);
+    };
+    let total = tables.len();
+    let failed = |t: &FindTable, e: AppError, at: Instant| TableHit::new(t, HitStatus::Failed, Some(e.to_string()), at.elapsed().as_millis() as u64);
+    // Only what a search reads of a table: its name and columns.
+    let meta_of = move |schema: &str, table: &str, columns: Vec<BrowseColumn>| TableMeta {
+        qualified: d.qualified(schema, table),
+        schema: schema.to_string(),
+        table: table.to_string(),
+        columns,
+        ..Default::default()
+    };
+    match input.engine {
+        Engine::Postgres => {
+            let mut client = connect(input).await?;
+            // Sizes only order the work: without them the tables are searched as given.
+            let sizes = pg_row_estimates(&client).await.unwrap_or_default();
+            for t in find::order_tables(tables, |t| sizes.get(&(t.schema.clone(), t.table.clone())).copied()) {
+                let at = Instant::now();
+                let columns = match pg_table_columns(&client, &t.schema, &t.table).await {
+                    Ok(c) if c.is_empty() => {
+                        emit(failed(&t, not_found(&t.schema, &t.table), at));
+                        continue;
+                    }
+                    Ok(c) => c,
+                    Err(e) => {
+                        emit(failed(&t, e, at));
+                        continue;
+                    }
+                };
+                let plan = find::plan_table(d, &meta_of(&t.schema, &t.table, columns), &req, timeout);
+                let mut ran = Vec::with_capacity(plan.len());
+                for p in &plan {
+                    ran.push(settle(&p.stmt, pg_run(&mut client, &p.stmt).await)?);
+                }
+                emit(find::finish_table(&t, &plan, ran, at.elapsed().as_millis() as u64));
+            }
+        }
+        Engine::Mysql => {
+            let mut conn = mysql::connect(input).await?;
+            let outcome = async {
+                let mut dbs: HashMap<String, String> = HashMap::new();
+                let mut sizes: HashMap<(String, String), f64> = HashMap::new();
+                for t in &tables {
+                    if !dbs.contains_key(&t.schema) {
+                        let db = mysql::resolve_db(&mut conn, &t.schema).await?;
+                        for (table, rows) in mysql::row_estimates(&mut conn, &db).await.unwrap_or_default() {
+                            sizes.insert((t.schema.clone(), table), rows);
+                        }
+                        dbs.insert(t.schema.clone(), db);
+                    }
+                }
+                for t in find::order_tables(tables, |t| sizes.get(&(t.schema.clone(), t.table.clone())).copied()) {
+                    let at = Instant::now();
+                    let db = dbs[&t.schema].clone();
+                    let columns = match mysql::table_columns(&mut conn, &db, &t.table).await {
+                        Ok(c) if c.is_empty() => {
+                            emit(failed(&t, not_found(&db, &t.table), at));
+                            continue;
+                        }
+                        Ok(c) => c,
+                        Err(e) => {
+                            emit(failed(&t, e, at));
+                            continue;
+                        }
+                    };
+                    let plan = find::plan_table(d, &meta_of(&db, &t.table, columns), &req, timeout);
+                    let mut ran = Vec::with_capacity(plan.len());
+                    for p in &plan {
+                        ran.push(settle(&p.stmt, mysql_run(&mut conn, &p.stmt).await)?);
+                    }
+                    emit(find::finish_table(&t, &plan, ran, at.elapsed().as_millis() as u64));
+                }
+                Ok::<_, AppError>(())
+            }
+            .await;
+            let _ = conn.disconnect().await;
+            outcome?;
+        }
+        Engine::Mssql => {
+            let mut client = mssql::connect(input).await?;
+            let sizes = mssql::row_estimates(&mut client).await.unwrap_or_default();
+            for t in find::order_tables(tables, |t| sizes.get(&(mssql::resolve_schema(&t.schema), t.table.clone())).copied()) {
+                let at = Instant::now();
+                let schema = mssql::resolve_schema(&t.schema);
+                let columns = match mssql::table_columns(&mut client, &schema, &t.table).await {
+                    Ok(c) if c.is_empty() => {
+                        emit(failed(&t, not_found(&schema, &t.table), at));
+                        continue;
+                    }
+                    Ok(c) => c,
+                    Err(e) => {
+                        emit(failed(&t, e, at));
+                        continue;
+                    }
+                };
+                let plan = find::plan_table(d, &meta_of(&schema, &t.table, columns), &req, timeout);
+                let mut ran = Vec::with_capacity(plan.len());
+                let mut broken = false;
+                for p in &plan {
+                    if broken {
+                        ran.push(Ran::Skipped);
+                        continue;
+                    }
+                    let result = mssql_run(&mut client, &p.stmt).await;
+                    broken = matches!(result, Err(RunError::Timeout));
+                    ran.push(settle(&p.stmt, result)?);
+                }
+                emit(find::finish_table(&t, &plan, ran, at.elapsed().as_millis() as u64));
+                if broken {
+                    // tiberius cannot reuse a connection whose response was abandoned mid-stream:
+                    // the tables left are searched on a new one.
+                    client = mssql::connect(input).await?;
+                }
+            }
+        }
+        Engine::Sqlite => {
+            let input = input.clone();
+            let on_hit = on_hit.clone();
+            matched = blocking(move || {
+                let conn = sqlite::open(&input)?;
+                // The interrupt stops a running statement; the flag stops the loop between two.
+                let stop = Arc::new(AtomicBool::new(false));
+                crate::ops::register(crate::ops::Interrupt::Flag(stop.clone()));
+                let mut matched = 0;
+                for t in tables {
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(AppError::Cancelled);
+                    }
+                    let at = Instant::now();
+                    let hit = match sqlite::table_columns(&conn, &t.table) {
+                        Ok(c) if c.is_empty() => failed(&t, not_found("", &t.table), at),
+                        Err(e) => failed(&t, e, at),
+                        Ok(columns) => {
+                            let plan = find::plan_table(d, &meta_of("", &t.table, columns), &req, timeout);
+                            let mut ran = Vec::with_capacity(plan.len());
+                            for p in &plan {
+                                ran.push(match sqlite_run(&conn, &p.stmt) {
+                                    // Not the time limit: the operation was cancelled.
+                                    Err(RunError::Other(e)) if e.to_string().contains("interrupt") => return Err(AppError::Cancelled),
+                                    other => settle(&p.stmt, other)?,
+                                });
+                            }
+                            find::finish_table(&t, &plan, ran, at.elapsed().as_millis() as u64)
+                        }
+                    };
+                    matched += usize::from(hit.status == HitStatus::Matched);
+                    on_hit(hit);
+                }
+                Ok(matched)
+            })
+            .await?;
+        }
+    }
+    Ok(FindSummary { tables: total, matched, elapsed_ms: started.elapsed().as_millis() as u64 })
+}
+
 /// X-ray reads PostgreSQL's statistics views; other engines have no equivalent wired up yet.
 pub fn require_postgres(input: &ConnectionInput) -> Result<(), AppError> {
     if input.engine == Engine::Postgres {
@@ -575,6 +748,37 @@ mod tests {
         super::qualify_foreign_types(&mut s);
         let got: Vec<_> = s.fields["public.t"].iter().map(|f| (f.field_type.type_name.as_str(), f.field_type.schema_name.as_deref())).collect();
         assert_eq!(got, [("ext.pair", None), ("mood", Some("ext")), ("citext", Some("public")), ("int4", None)]);
+    }
+
+    /// The whole search on a SQLite file: every table reported, in order, a missing one too.
+    #[tokio::test]
+    async fn finds_a_value_across_tables() {
+        use crate::db::find::{FindRequest, FindTable, HitStatus, TableHit};
+        use std::sync::{Arc, Mutex};
+        let path = std::env::temp_dir().join(format!("xd-find-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT); INSERT INTO users VALUES (1, 'ann@x.io'), (2, 'bob@x.io');
+                 CREATE TABLE logs (id INTEGER PRIMARY KEY, line TEXT); INSERT INTO logs VALUES (1, 'mail to ANN@x.io'), (2, 'ann@x.io bounced'), (3, 'ok');
+                 CREATE TABLE counters (id INTEGER PRIMARY KEY, n INTEGER); INSERT INTO counters VALUES (1, 5);",
+            )
+            .unwrap();
+        let input = super::ConnectionInput { engine: super::Engine::Sqlite, path: Some(path.to_string_lossy().into_owned()), ..Default::default() };
+        let table = |n: &str| FindTable { schema: String::new(), table: n.into() };
+        let request = FindRequest { text: "ann@x.io".into(), exact: false, cs: false, tables: vec![table("users"), table("logs"), table("counters"), table("gone")], timeout_secs: Some(5) };
+        let hits: Arc<Mutex<Vec<TableHit>>> = Arc::default();
+        let sink = hits.clone();
+        let summary = super::find_value(&input, request, Arc::new(move |h| sink.lock().unwrap().push(h))).await.unwrap();
+        let _ = std::fs::remove_file(&path);
+        let got: Vec<_> = hits.lock().unwrap().iter().map(|h| (h.table.clone(), h.status, h.rows)).collect();
+        assert_eq!(
+            got,
+            [("users".to_string(), HitStatus::Matched, 1), ("logs".to_string(), HitStatus::Matched, 2), ("counters".to_string(), HitStatus::Skipped, 0), ("gone".to_string(), HitStatus::Failed, 0)]
+        );
+        assert_eq!((summary.tables, summary.matched), (4, 2));
+        assert_eq!(hits.lock().unwrap()[1].columns[0].name, "line");
     }
 
     #[test]

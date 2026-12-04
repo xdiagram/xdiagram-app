@@ -106,6 +106,28 @@ pub async fn browse_table(input: ConnectionInput, request: BrowseRequest, op_id:
     ops::cancellable(op_id, dispatch::browse(&input, request)).await
 }
 
+/// The event carrying each table's outcome of a `find_value` run.
+pub const FIND_VALUE_EVENT: &str = "xdiagram://find-value";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FindValueEvent<'a> {
+    op_id: &'a str,
+    hit: &'a db::find::TableHit,
+}
+
+/// Looks for a value in every table of the request (read-only, one time-limited statement per
+/// table), emitting `xdiagram://find-value` with each table's outcome as it is known.
+#[tauri::command]
+pub async fn find_value(app: AppHandle, input: ConnectionInput, request: db::find::FindRequest, op_id: String) -> Result<db::find::FindSummary, AppError> {
+    use tauri::Emitter;
+    let id = op_id.clone();
+    let on_hit = std::sync::Arc::new(move |hit: db::find::TableHit| {
+        let _ = app.emit(FIND_VALUE_EVENT, FindValueEvent { op_id: &id, hit: &hit });
+    });
+    ops::cancellable(Some(op_id), dispatch::find_value(&input, request, on_hit)).await
+}
+
 /// How many rows match a browse request's filter, counted up to a cap (read-only, time-limited).
 #[tauri::command]
 pub async fn count_rows(input: ConnectionInput, request: db::browse::CountRequest, op_id: Option<String>) -> Result<db::browse::CountResult, AppError> {

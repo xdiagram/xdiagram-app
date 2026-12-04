@@ -36,7 +36,7 @@ pub enum Ran {
     Skipped,
 }
 
-enum RunError {
+pub(super) enum RunError {
     Timeout,
     Other(AppError),
 }
@@ -138,7 +138,7 @@ pub fn run_sqlite<T>(
 }
 
 /// A statement's outcome: rows, or (for optional statements) a timeout or failure as a result.
-fn settle(st: &Stmt, ran: Result<Vec<Vec<Option<String>>>, RunError>) -> Result<Ran, AppError> {
+pub(super) fn settle(st: &Stmt, ran: Result<Vec<Vec<Option<String>>>, RunError>) -> Result<Ran, AppError> {
     match ran {
         Ok(rows) => Ok(Ran::Rows(rows)),
         Err(RunError::Timeout) if st.optional => Ok(Ran::TimedOut),
@@ -150,7 +150,7 @@ fn settle(st: &Stmt, ran: Result<Vec<Vec<Option<String>>>, RunError>) -> Result<
 }
 
 /// One read-only transaction per statement, so a timeout does not end the ones after it.
-async fn pg_run(client: &mut tokio_postgres::Client, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
+pub(super) async fn pg_run(client: &mut tokio_postgres::Client, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
     let other = |e: tokio_postgres::Error| RunError::Other(e.into());
     let values: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = st.params.iter().map(|v| v as &(dyn tokio_postgres::types::ToSql + Sync)).collect();
     let tx = client.transaction().await.map_err(other)?;
@@ -164,7 +164,7 @@ async fn pg_run(client: &mut tokio_postgres::Client, st: &Stmt) -> Result<Vec<Ve
     }
 }
 
-async fn mysql_run(conn: &mut mysql_async::Conn, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
+pub(super) async fn mysql_run(conn: &mut mysql_async::Conn, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
     // MySQL limits SELECTs with MAX_EXECUTION_TIME (ms); MariaDB has max_statement_time (s).
     if conn.query_drop(format!("SET SESSION MAX_EXECUTION_TIME = {}", st.timeout_s * 1000)).await.is_err() {
         let _ = conn.query_drop(format!("SET SESSION max_statement_time = {}", st.timeout_s)).await;
@@ -176,7 +176,7 @@ async fn mysql_run(conn: &mut mysql_async::Conn, st: &Stmt) -> Result<Vec<Vec<Op
     })
 }
 
-async fn mssql_run(client: &mut mssql::MsClient, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
+pub(super) async fn mssql_run(client: &mut mssql::MsClient, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
     mssql::limit_lock_wait(client, st.timeout_s as u64).await.map_err(RunError::Other)?;
     match tokio::time::timeout(Duration::from_secs(st.timeout_s as u64), mssql::fetch_rows(client, &st.sql, &st.params)).await {
         Err(_) => Err(RunError::Timeout),
@@ -185,7 +185,7 @@ async fn mssql_run(client: &mut mssql::MsClient, st: &Stmt) -> Result<Vec<Vec<Op
 }
 
 /// SQLite has no statement timeout: a watchdog interrupts the statement when time is up.
-fn sqlite_run(conn: &Connection, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
+pub(super) fn sqlite_run(conn: &Connection, st: &Stmt) -> Result<Vec<Vec<Option<String>>>, RunError> {
     let watchdog = Watchdog::start(conn, st.timeout_s);
     match sqlite::fetch_text(conn, &st.sql, &st.params) {
         Ok(rows) => Ok(rows),
