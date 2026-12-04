@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use xdiagram_core::code::lookup::{SchemaNames, TableNames};
-use xdiagram_core::code::{CodeIndex, folders, index_names};
+use xdiagram_core::code::{CodeIndex, flows, folders, index_names};
 use xdiagram_core::profiles::{ConnectionProfile, database_key, load_profiles};
 
 use crate::error::AppError;
@@ -77,6 +77,19 @@ fn url_path(path: &Path) -> String {
 
 /// Opens a file of the profile's code folder: at the line in VS Code or a JetBrains IDE, or with
 /// the system's default app.
+/// The action flows saved in the linked folder's `docs/flows/`.
+#[tauri::command]
+pub async fn list_flows(app: AppHandle, profile_id: String) -> Result<Vec<flows::FlowInfo>, AppError> {
+    let (_, root, _) = linked(&app, &profile_id)?;
+    tokio::task::spawn_blocking(move || flows::list(&root)).await.map_err(|e| AppError::Invalid(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn read_flow(app: AppHandle, profile_id: String, name: String) -> Result<flows::Flow, AppError> {
+    let (_, root, _) = linked(&app, &profile_id)?;
+    tokio::task::spawn_blocking(move || flows::read(&root, &name)).await.map_err(|e| AppError::Invalid(e.to_string()))?
+}
+
 #[tauri::command]
 pub async fn open_code(app: AppHandle, profile_id: String, file: String, line: u32, col: u32, editor: String) -> Result<(), AppError> {
     let (_, root, _) = linked(&app, &profile_id)?;

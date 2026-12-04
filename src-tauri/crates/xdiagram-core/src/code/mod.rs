@@ -10,6 +10,7 @@
 
 mod adapters;
 mod cache;
+pub mod flows;
 pub mod folders;
 pub mod lookup;
 mod migrations;

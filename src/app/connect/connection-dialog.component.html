@@ -207,6 +207,10 @@
           </select>
         </label>
         <p class="hint">{{ mcpHint() }}</p>
+        <label class="check">
+          <input type="checkbox" name="mcpWriteFlows" [(ngModel)]="draft.mcp.writeFlows" [disabled]="!draft.codePath" />
+          <span>Agents may save action flows into {{ draft.codePath ? draft.codePath + "/docs/flows/" : "the linked code folder (link one above)" }}</span>
+        </label>
         @if (draft.engine !== "sqlite" && !rememberPassword) {
           <p class="hint warn">
             Agents use the {{ draft.ssh ? "passwords" : "password" }} saved in the keychain: tick “Remember

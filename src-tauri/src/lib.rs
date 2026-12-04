@@ -92,6 +92,8 @@ pub fn run() {
             code::pick_code_folder,
             code::index_code,
             code::open_code,
+            code::list_flows,
+            code::read_flow,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

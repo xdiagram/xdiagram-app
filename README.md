@@ -434,6 +434,38 @@ in the folder dialog can be read: a connection file edited to point elsewhere is
 is cached per database in the app's data folder (`code-index/`), so reading the folder again only
 reads files that changed. Code that builds table names at run time is not seen.
 
+### Action flows
+
+A flow is what happens to the data when someone does something ("place an order": the request,
+the services, each table read or written, in order), drawn as a Mermaid diagram. Flows are Markdown
+files in the linked folder's `docs/flows/`, so they live with the code and its reviews:
+
+````markdown
+---
+title: "Place an order"
+tables: [public.orders, public.order_items, public.stock]
+saved_by: "xdiagram-mcp, 2026-12-04"
+---
+What happens when a customer checks out (src/orders/checkout.ts:42).
+
+```mermaid
+sequenceDiagram
+  Customer->>API: POST /orders
+  API->>orders: INSERT
+  API->>stock: UPDATE quantity
+```
+````
+
+An AI agent writes them: ask it, through xdiagram-mcp, to map an action. It reads the code map,
+the usages of the tables involved and the code itself, and saves the flow with `save_flow`. Saving
+is off until you tick **Agents may save action flows** in the connection's AI agents section; before
+that, the agent can only show you the diagram. People can write flows by hand too: a `# Title`
+heading and a ` ```mermaid ` block are enough.
+
+In the app, **Code → Flows** lists them and draws the open one (Mermaid is loaded on first use and
+runs in strict mode: no HTML or scripts in labels). **Show its tables** hides every other table on
+the diagram (Ctrl+Z brings them back); **Copy Mermaid** and **Open file** do what they say.
+
 ## SQL DDL import and export
 
 `@dbml/core` does the parsing and the CREATE statements. On their own its exporters only change
@@ -747,6 +779,7 @@ Turning a connection on or off applies at once: the server reads the app's files
 | `find_join_paths`, `run_join_query` | The best ways to join two tables, and rows across joined tables |
 | `xray_report`, `check_relation` | PostgreSQL: X-ray's report, and whether an undeclared relationship holds |
 | `get_code_map`, `find_code_usages` | With a [linked code folder](#linked-code): ORM models, which files write and read each table, the busiest files; the places that use one table or column |
+| `list_flows`, `get_flow`, `save_flow` | [Action flows](#action-flows) in the linked folder; `save_flow` only where you allowed it |
 
 Filters are the tree the app sends to its Rust side (every condition type: comparisons, lists, text
 matching, searches, column-vs-column, duplicates and related rows); `browse_rows` describes it. The
@@ -790,7 +823,9 @@ schema only, or connect with a login that cannot read those tables.
   accepted in the app, the error says what to do in xdiagram; the server never accepts host keys.
 - It reads the app's files and never writes them, except the index of a linked code folder
   (`code-index/`), which it shares with the app. It reads a linked folder only if you chose it in
-  the app, and only files inside it. Each call has the query time limit from Settings
+  the app, and only files inside it. Its one other write is `save_flow`: a Markdown file in the
+  linked folder's `docs/flows/`, only for a connection where you ticked "Agents may save action
+  flows", never replacing a flow unless asked to, and never through a link out of the folder. Each call has the query time limit from Settings
   and stops when the client cancels it.
 - Updating xdiagram does not need the MCP client closed. A running `xdiagram-mcp.exe` cannot be
   overwritten, so the installer (`src-tauri/installer/hooks.nsh`) moves it aside to

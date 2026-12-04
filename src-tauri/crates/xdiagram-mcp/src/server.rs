@@ -40,7 +40,7 @@ pub const MAX_REPLY_LEN: usize = 60_000;
 
 const INSTRUCTIONS: &str = "\
 xdiagram-mcp reads the databases the user saved in xdiagram (PostgreSQL, MySQL/MariaDB, SQL Server, SQLite). \
-Everything is read-only: the server only runs SELECTs and catalog queries it builds itself, never SQL you write.
+Databases are only read: the server only runs SELECTs and catalog queries it builds itself, never SQL you write.
 
 Start with list_connections: only connections the user has opened to AI agents are listed, each with its data \
 access (schema: no rows at all; masked: rows with values that look like personal data replaced by \
@@ -52,7 +52,9 @@ with a filter. find_join_paths tells how two tables connect, and run_join_query 
 
 When the user linked the database's code folder in xdiagram, get_code_map shows which files read and write each \
 table (and the ORM models), and find_code_usages the places that use one table or column: use them to find where \
-an action's logic lives, then read those files with your own tools.";
+an action's logic lives, then read those files with your own tools. To draw what happens to the data when a \
+user does something, check list_flows, work the flow out from the code, and save it with save_flow (a Mermaid \
+sequenceDiagram) when the user allowed saving flows for the connection.";
 
 #[derive(Clone)]
 pub struct XdiagramServer {

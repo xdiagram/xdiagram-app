@@ -165,6 +165,7 @@ export class AppComponent {
     cmd("discard-db-edits", "Discard DBML edits (use the database schema)", () => void this.store.discardDbEdits(), "Database", db && this.store.dirty());
     cmd("xray", this.workload.enabled() ? "Turn off X-ray" : "Turn on X-ray", () => void this.workload.toggle(), "Ctrl+Shift+X", this.xrayAvailable());
     cmd("code", "Show code using the tables", () => this.code.revealRequests.update((n) => n + 1), "Linked code", db);
+    cmd("code-flows", "Show action flows (docs/flows)", () => this.code.showFlows(), "Linked code flows mermaid", db);
     cmd("code-reindex", "Read the linked code folder again", () => void this.code.reindex(), "Linked code", db && !!this.code.folder());
     cmd("editor", this.store.editorOpen() ? "Hide DBML editor" : "Show DBML editor", () => this.toggleEditor(), "Panels");
     cmd("sidebar", this.sidebarOpen() ? "Hide side panel" : "Show side panel", () => this.toggleSidebar(), "Panels");

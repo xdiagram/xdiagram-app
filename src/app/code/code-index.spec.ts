@@ -1,4 +1,4 @@
-import { type CodeUsage, byTable, groupByFile, summarize, unreferencedColumns, visible } from "./code-index";
+import { type CodeUsage, byTable, flowTables, groupByFile, summarize, unreferencedColumns, visible } from "./code-index";
 
 const use = (file: string, line: number, kind: CodeUsage["kind"], column?: string, confidence: CodeUsage["confidence"] = "high"): CodeUsage => ({
   file,
@@ -41,5 +41,21 @@ describe("linked code summaries", () => {
 
   it("lists the columns no code names (a migration does not count)", () => {
     expect(unreferencedColumns(["id", "email", "nick", "created_at", "legacy"], usages)).toEqual(["id", "legacy"]);
+  });
+});
+
+describe("flow tables", () => {
+  const tables = [
+    { id: "public.users", name: "users" },
+    { id: "public.orders", name: "orders" },
+    { id: "billing.orders", name: "orders" },
+    { id: "public.stock", name: "stock" },
+  ];
+
+  it("resolves ids, unique bare names, and reports the rest", () => {
+    expect(flowTables(["public.users", "STOCK", "orders", "billing.orders", "users", "ghost"], tables)).toEqual({
+      ids: ["public.users", "public.stock", "billing.orders"],
+      unknown: ["orders", "ghost"],
+    });
   });
 });

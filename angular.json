@@ -40,6 +40,10 @@
             ],
             "allowedCommonJsDependencies": [
               "elkjs",
+              "@braintree/sanitize-url",
+              "cytoscape-cose-bilkent",
+              "cytoscape-fcose",
+              "dayjs",
               "lodash",
               "pluralize",
               "antlr4",

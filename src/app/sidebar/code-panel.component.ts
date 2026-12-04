@@ -5,6 +5,7 @@ import { TauriApi, errorMessage } from "../core/tauri-api.service";
 import { ProfilesService } from "../persistence/profiles.service";
 import { CodeStore } from "../state/code.store";
 import { WorkloadStore } from "../state/workload.store";
+import { FlowsViewComponent } from "./flows-view.component";
 import { WorkspaceStore } from "../state/workspace.store";
 
 /** At most this many usages of one file are listed (the rest are counted). */
@@ -14,10 +15,16 @@ const PER_FILE = 25;
 @Component({
   selector: "app-code-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FlowsViewComponent],
   template: `
     <div class="head">
       <span class="title">Code</span>
       @if (code.folder()) {
+        <span class="seg" role="tablist" aria-label="Code view">
+          <button type="button" role="tab" [attr.aria-selected]="view() === 'tables'" [class.on]="view() === 'tables'" (click)="view.set('tables')">Tables</button>
+          <button type="button" role="tab" [attr.aria-selected]="view() === 'flows'" [class.on]="view() === 'flows'" (click)="view.set('flows')"
+            title="Action flows saved in docs/flows/">Flows</button>
+        </span>
         <span class="folder" [title]="code.folder()">{{ folderName() }}</span>
         <button type="button" class="link" (click)="code.reindex()" [disabled]="code.status() === 'indexing'" title="Read the folder again">Reindex</button>
       }
@@ -31,6 +38,8 @@ const PER_FILE = 25;
         <p class="muted">The folder is only read, on this computer. TypeScript, Python, C#, Java and Kotlin are understood: SQL in strings and .sql files, and Prisma, TypeORM, Django, SQLAlchemy, EF Core and JPA models.</p>
         <button type="button" class="primary" (click)="link()">Link a code folder…</button>
       </div>
+    } @else if (view() === "flows") {
+      <app-flows-view />
     } @else if (code.status() === "indexing" && !code.index()) {
       <p class="empty">Reading the code…</p>
     } @else if (code.status() === "error") {
@@ -129,6 +138,9 @@ const PER_FILE = 25;
   styles: `
     :host { display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
     .head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; flex: none; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; flex: none; }
+    .seg button { border: 0; background: none; padding: 1px 7px; font: inherit; font-size: 11px; color: var(--text-muted); cursor: pointer; }
+    .seg button.on { background: var(--accent-soft, var(--hover)); color: var(--text); font-weight: 600; }
     .title { font-weight: 600; letter-spacing: 0.04em; color: var(--text-muted); }
     .folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; padding: 0; margin-left: auto; }
@@ -181,6 +193,7 @@ export class CodePanelComponent {
   private readonly workload = inject(WorkloadStore);
   private readonly api = inject(TauriApi);
 
+  protected readonly view = this.code.view;
   protected readonly kindLabel = KIND_LABEL;
   protected readonly perFile = PER_FILE;
   protected readonly query = signal("");

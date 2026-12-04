@@ -144,3 +144,39 @@ export function unreferencedColumns(columns: readonly string[], usages: readonly
   const named = new Set(usages.filter((u) => u.column && u.kind !== "migration").map((u) => u.column!));
   return columns.filter((c) => !named.has(c));
 }
+
+/** An action flow saved in the linked folder's `docs/flows/` (by an agent, or by hand). */
+export interface FlowInfo {
+  name: string;
+  title: string;
+  /** As saved: `schema.table`, or a bare name. */
+  tables: string[];
+  summary: string;
+  savedBy: string;
+  /** Relative to the code folder. */
+  file: string;
+}
+
+export interface Flow extends FlowInfo {
+  mermaid: string;
+}
+
+/**
+ * The diagram's tables a flow names: by id (`schema.table`), else by a bare name that only one
+ * table has. Unknown names are returned apart.
+ */
+export function flowTables(names: readonly string[], tables: readonly { id: string; name: string }[]): { ids: string[]; unknown: string[] } {
+  const byId = new Map(tables.map((t) => [t.id.toLowerCase(), t.id]));
+  const byName = new Map<string, string[]>();
+  for (const t of tables) byName.set(t.name.toLowerCase(), [...(byName.get(t.name.toLowerCase()) ?? []), t.id]);
+  const ids: string[] = [];
+  const unknown: string[] = [];
+  for (const n of names) {
+    const lower = n.toLowerCase();
+    const bare = byName.get(lower.slice(lower.lastIndexOf(".") + 1)) ?? [];
+    const id = byId.get(lower) ?? (bare.length === 1 ? bare[0] : undefined);
+    if (id === undefined) unknown.push(n);
+    else if (!ids.includes(id)) ids.push(id);
+  }
+  return { ids, unknown };
+}

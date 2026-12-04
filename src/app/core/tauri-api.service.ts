@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 
-import type { CodeIndex, CodeTableNames, OpenCodeIn } from "../code/code-index";
+import type { CodeIndex, CodeTableNames, Flow, FlowInfo, OpenCodeIn } from "../code/code-index";
 import type { WireNode } from "../filter/model";
 
 /**
@@ -687,6 +687,15 @@ export class TauriApi {
   /** Opens a file of the profile's code folder at a line, in the chosen editor. */
   openCode(profileId: string, file: string, line: number, col: number, editor: OpenCodeIn): Promise<void> {
     return invoke("open_code", { profileId, file, line, col, editor });
+  }
+
+  /** The action flows in the profile's code folder (`docs/flows/`). */
+  listFlows(profileId: string): Promise<FlowInfo[]> {
+    return invoke("list_flows", { profileId });
+  }
+
+  readFlow(profileId: string, name: string): Promise<Flow> {
+    return invoke("read_flow", { profileId, name });
   }
 
   openTextFile(filterName: string, extensions: string[]): Promise<OpenedFile | null> {

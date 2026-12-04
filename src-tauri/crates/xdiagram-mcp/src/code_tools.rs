@@ -13,11 +13,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use xdiagram_core::code::lookup::SchemaNames;
+use xdiagram_core::code::flows::{self, NewFlow};
 use xdiagram_core::code::{CodeIndex, CodeUsage, Confidence, UsageKind, folders, index_code};
 use xdiagram_core::profiles::database_key;
 
 use crate::access::Conn;
 use crate::server::{MAX_REPLY_LEN, ToolResult, XdiagramServer, text};
+
+/// The files that write, read, and model or migrate one table.
+type TableFiles<'a> = (BTreeSet<&'a str>, BTreeSet<&'a str>, BTreeSet<&'a str>);
 
 /// Files listed per table in the code map (the rest are counted).
 const MAP_FILES: usize = 8;
@@ -45,6 +49,35 @@ pub struct CodeUsagesArgs {
     /// A long answer comes in parts: 1 (default), 2, …
     #[serde(default)]
     pub part: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FlowArgs {
+    /// The saved connection: its name as list_connections shows it, or its id.
+    pub connection: String,
+    /// The flow's name, as list_flows gives it.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SaveFlowArgs {
+    /// The saved connection: its name as list_connections shows it, or its id.
+    pub connection: String,
+    /// Short name, becomes the file name: `place-order` → docs/flows/place-order.md.
+    pub name: String,
+    /// What the action is, for people: "Place an order".
+    pub title: String,
+    /// The diagram in Mermaid, without ``` fences: a sequenceDiagram (preferred for an action's life
+    /// cycle: actor, API, services, each table read or written in order) or a flowchart.
+    pub mermaid: String,
+    /// The tables the action reads or writes, as list_tables names them.
+    pub tables: Vec<String>,
+    /// A paragraph or two: what triggers the action, what it changes, where the code is (file:line).
+    #[serde(default)]
+    pub summary: String,
+    /// Overwrite a flow of the same name. Default false.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 #[derive(Serialize)]
@@ -86,6 +119,19 @@ impl XdiagramServer {
         folders::allowed(self.access().data_dir(), &conn.profile.code_path).map_err(|e| e.to_string())
     }
 
+    /// The linked folder for flows: reading needs MCP access only, writing the connection's
+    /// "save flows" permission too.
+    fn flows_folder(&self, conn: &Conn, write: bool) -> Result<PathBuf, String> {
+        let root = self.code_folder(conn)?;
+        if write && !conn.profile.mcp.write_flows {
+            return Err(format!(
+                "Saving flows is off for \"{}\". The user can allow it in xdiagram: Connect → edit the connection → AI agents → \"Agents may save action flows\". Until then, show the flow to the user instead.",
+                conn.name()
+            ));
+        }
+        Ok(root)
+    }
+
     /// Indexes the connection's linked folder (unchanged files come from the shared cache).
     pub(crate) async fn code_index(&self, conn: &Conn, ct: &CancellationToken) -> Result<(Arc<xdiagram_core::db::DatabaseSchema>, CodeIndex), String> {
         let root = self.code_folder(conn)?;
@@ -114,7 +160,7 @@ impl XdiagramServer {
         let (schema, index) = self.code_index(&conn, &ct).await?;
         let strong: Vec<&CodeUsage> = index.usages.iter().filter(|u| u.confidence != Confidence::Low).collect();
 
-        let mut per_table: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+        let mut per_table: BTreeMap<&str, TableFiles> = BTreeMap::new();
         let mut per_file: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for u in &strong {
             let (writers, readers, others) = per_table.entry(&u.table).or_default();
@@ -242,5 +288,61 @@ impl XdiagramServer {
             reply["part"] = json!(if n < total { format!("{n} of {total}: call again with part {} for more files", n + 1) } else { format!("{n} of {total}, the last") });
         }
         text(reply.to_string())
+    }
+
+    #[tool(
+        name = "list_flows",
+        description = "The action flows saved in the linked code folder (docs/flows/*.md): name, title, the tables each touches, and its summary. Check here before working out a flow that may already exist.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_flows(&self, Parameters(args): Parameters<CodeMapArgs>) -> ToolResult {
+        let conn = self.conn(&args.connection)?;
+        let root = self.flows_folder(&conn, false)?;
+        let list = flows::list(&root).map_err(|e| e.to_string())?;
+        let mut reply = json!({ "flows": list, "canSave": conn.profile.mcp.write_flows });
+        if reply.to_string().len() > MAX_REPLY_LEN {
+            reply["flows"] = json!(list.iter().map(|f| json!({ "name": f.name, "title": f.title })).collect::<Vec<_>>());
+        }
+        text(reply.to_string())
+    }
+
+    #[tool(
+        name = "get_flow",
+        description = "One saved action flow: its title, tables, summary and Mermaid diagram.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_flow(&self, Parameters(args): Parameters<FlowArgs>) -> ToolResult {
+        let conn = self.conn(&args.connection)?;
+        let root = self.flows_folder(&conn, false)?;
+        let flow = flows::read(&root, &args.name).map_err(|e| e.to_string())?;
+        crate::server::json_text(&flow)
+    }
+
+    #[tool(
+        name = "save_flow",
+        description = "Saves the life cycle of an action (what happens to the data when a user does something) as a Mermaid diagram in the linked code folder, docs/flows/<name>.md, where xdiagram draws it over the schema. Work it out first: get_code_map, find_code_usages on the tables involved, then read the code. Only when the user allowed saving flows for the connection; this is the server's only write, and only to that folder.",
+        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn save_flow(&self, Parameters(args): Parameters<SaveFlowArgs>, ct: CancellationToken) -> ToolResult {
+        let conn = self.conn(&args.connection)?;
+        let root = self.flows_folder(&conn, true)?;
+        flows::check_mermaid(&args.mermaid)?;
+        let schema = self.cache.get(&conn, false, &ct).await?;
+        let names = SchemaNames::new(&schema);
+        let mut tables = Vec::new();
+        let mut unknown = Vec::new();
+        for t in &args.tables {
+            match names.table(&t.split('.').collect::<Vec<_>>()) {
+                Some(key) if !tables.iter().any(|k: &String| k == key) => tables.push(key.to_string()),
+                Some(_) => {}
+                None => unknown.push(t.as_str()),
+            }
+        }
+        if !unknown.is_empty() {
+            return Err(format!("Not tables of {}: {}; list_tables shows them.", conn.name(), unknown.join(", ")));
+        }
+        let flow = NewFlow { name: &args.name, title: &args.title, mermaid: &args.mermaid, tables: &tables, summary: &args.summary };
+        let saved = flows::save(&root, &flow, args.replace, &format!("xdiagram-mcp, {}", flows::today())).map_err(|e| e.to_string())?;
+        text(json!({ "saved": saved.file, "name": saved.name, "tables": saved.tables, "note": "The user sees it in xdiagram's Flows tab." }).to_string())
     }
 }

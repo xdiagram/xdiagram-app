@@ -26,6 +26,8 @@ export class CodeStore {
   readonly showWeak = signal(false);
   /** The table the Code panel shows. */
   readonly focus = signal<string | null>(null);
+  /** What the Code panel shows: usages by table, or the action flows. */
+  readonly view = signal<"tables" | "flows">("tables");
   /** Bumped to bring the Code panel into view. */
   readonly revealRequests = signal(0);
 
@@ -100,15 +102,27 @@ export class CodeStore {
   /** Shows a table's usages in the Code panel. */
   reveal(tableId: string): void {
     this.focus.set(tableId);
+    this.view.set("tables");
+    this.revealRequests.update((n) => n + 1);
+  }
+
+  /** Shows the action flows in the Code panel. */
+  showFlows(): void {
+    this.view.set("flows");
     this.revealRequests.update((n) => n + 1);
   }
 
   /** Opens a usage's file at its line, in the editor chosen in Settings. */
-  async open(u: CodeUsage): Promise<void> {
+  open(u: CodeUsage): Promise<void> {
+    return this.openFile(u.file, u.line, u.col);
+  }
+
+  /** Opens a file of the linked folder (a path relative to it). */
+  async openFile(file: string, line = 1, col = 1): Promise<void> {
     const profile = this.profile();
     if (!profile) return;
     try {
-      await this.api.openCode(profile.id, u.file, u.line, u.col, this.settings.settings().openCodeIn);
+      await this.api.openCode(profile.id, file, line, col, this.settings.settings().openCodeIn);
     } catch (err) {
       this.store.flash(errorMessage(err));
     }

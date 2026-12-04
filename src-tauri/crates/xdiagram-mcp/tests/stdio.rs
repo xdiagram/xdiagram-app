@@ -145,8 +145,9 @@ fn lists_only_connections_open_to_agents() {
     let tools = c.request("tools/list", json!({}));
     let names: Vec<&str> = tools["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert!(names.contains(&"list_connections") && names.contains(&"list_schemas"), "{names:?}");
+    // The one write: a flow file in the linked code folder, when the user allows it.
     for tool in tools["tools"].as_array().unwrap() {
-        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{} is read-only", tool["name"]);
+        assert_eq!(tool["annotations"]["readOnlyHint"], tool["name"] != "save_flow", "{} is read-only", tool["name"]);
     }
 
     let list = c.ok_json("list_connections", json!({}));
@@ -381,6 +382,10 @@ fn finds_join_paths_and_refuses_xray_off_postgres() {
     assert!(c.err("check_relation", json!({ "connection": "SchemaOnly", "child_table": "users", "child_columns": ["id"], "parent_table": "users", "parent_columns": ["id"] })).contains("schema only"));
 }
 
+fn stray_dir_has_docs(base: &Path) -> bool {
+    base.join("stray/docs").exists()
+}
+
 #[test]
 fn maps_the_linked_code_to_tables() {
     let base = std::env::temp_dir().join(format!("xd-mcp-linked-{}", std::process::id()));
@@ -400,9 +405,11 @@ fn maps_the_linked_code_to_tables() {
     let fx = Fixture::new("code", |db| {
         let mut linked = sqlite("c", "Linked", db, json!({ "enabled": true, "data": "schema" }));
         linked["codePath"] = json!(c1);
-        let mut stray = sqlite("x", "Stray", db, json!({ "enabled": true }));
+        let mut writer = sqlite("w", "Writer", db, json!({ "enabled": true, "data": "schema", "writeFlows": true }));
+        writer["codePath"] = json!(c1);
+        let mut stray = sqlite("x", "Stray", db, json!({ "enabled": true, "writeFlows": true }));
         stray["codePath"] = json!(c2);
-        json!([linked, stray, sqlite("n", "Unlinked", db, json!({ "enabled": true }))])
+        json!([linked, writer, stray, sqlite("n", "Unlinked", db, json!({ "enabled": true }))])
     });
     // Only the folder chosen in the app may be read.
     xdiagram_core::code::folders::allow(&fx.dir, &code).unwrap();
@@ -429,6 +436,38 @@ fn maps_the_linked_code_to_tables() {
     assert!(c.err("get_code_map", json!({ "connection": "Unlinked" })).contains("No code folder is linked"));
     let stray = c.err("get_code_map", json!({ "connection": "Stray" }));
     assert!(!stray.contains("src/"), "{stray}");
+
+    // Flows: read with MCP access, written only where the user allowed it, only under docs/flows.
+    let flow = json!({ "name": "Rename user", "title": "Rename a user", "tables": ["USERS", "memberships", "users"],
+        "mermaid": "sequenceDiagram\n  User->>API: PATCH /me\n  API->>users: UPDATE full_name", "summary": "src/users.ts:1" });
+    let mut args = flow.clone();
+    args["connection"] = json!("Linked");
+    assert!(c.err("save_flow", args).contains("Saving flows is off"));
+    assert!(!code.join("docs").exists());
+    let mut args = flow.clone();
+    args["connection"] = json!("Stray");
+    assert!(c.err("save_flow", args).contains("Choose the code folder"));
+    assert!(!stray_dir_has_docs(&base));
+    let mut args = flow.clone();
+    args["connection"] = json!("Writer");
+    let saved = c.ok_json("save_flow", args.clone());
+    assert_eq!(saved["saved"], "docs/flows/rename-user.md");
+    assert_eq!(saved["tables"], json!(["users", "memberships"]));
+    assert!(c.err("save_flow", args.clone()).contains("exists"));
+    args["replace"] = json!(true);
+    args["tables"] = json!(["users", "nope"]);
+    assert!(c.err("save_flow", args.clone()).contains("nope"));
+    args["tables"] = json!(["users"]);
+    args["mermaid"] = json!("pie title no");
+    assert!(c.err("save_flow", args).contains("sequenceDiagram"));
+
+    let list = c.ok_json("list_flows", json!({ "connection": "Linked" }));
+    assert_eq!(list["flows"][0]["title"], "Rename a user", "{list}");
+    assert_eq!(list["canSave"], false);
+    let got = c.ok_json("get_flow", json!({ "connection": "Linked", "name": "rename-user" }));
+    assert!(got["mermaid"].as_str().unwrap().starts_with("sequenceDiagram"), "{got}");
+    assert!(got["savedBy"].as_str().unwrap().starts_with("xdiagram-mcp, 20"), "{got}");
+    assert!(c.err("get_flow", json!({ "connection": "Linked", "name": "../../etc/passwd" })).contains("no flow"));
     drop(c);
     let _ = std::fs::remove_dir_all(&base);
 }
