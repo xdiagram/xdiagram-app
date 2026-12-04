@@ -81,7 +81,7 @@ const PREVIEW_LINES = 200;
     .backdrop { position: absolute; inset: 0; background: var(--backdrop); }
     .dialog { position: relative; width: min(860px, 100%); max-height: calc(100vh - 32px); background: var(--panel); color: var(--text);
       border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 18px 22px;
-      display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+      display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
     h2 { margin: 0; font-size: 16px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; }
     label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); flex: 1 1 180px; min-width: 0; }
