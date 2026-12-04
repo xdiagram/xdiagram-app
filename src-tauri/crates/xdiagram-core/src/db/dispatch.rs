@@ -161,16 +161,27 @@ fn sanitize_expressions(schema: &mut DatabaseSchema) {
     }
 }
 
+/// How long reading the schema waits for a lock before failing. SQL Server's catalog views block
+/// behind uncommitted DDL, and MySQL's metadata locks behind a running ALTER; without a limit
+/// the read would hang until cancelled. (PostgreSQL's catalog reads take no such locks.)
+const SCHEMA_LOCK_WAIT_S: u64 = 30;
+
 async fn introspect_raw(input: &ConnectionInput, schemas: &[String]) -> Result<DatabaseSchema, AppError> {
     match input.engine {
         Engine::Postgres => introspect::fetch_schema_json(&connect(input).await?, schemas).await,
         Engine::Mysql => {
+            use mysql_async::prelude::Queryable;
             let mut conn = mysql::connect(input).await?;
+            let _ = conn.query_drop(format!("SET SESSION lock_wait_timeout = {SCHEMA_LOCK_WAIT_S}")).await;
             let schema = mysql::fetch_schema_json(&mut conn).await;
             let _ = conn.disconnect().await;
             schema
         }
-        Engine::Mssql => mssql::fetch_schema_json(&mut mssql::connect(input).await?, schemas).await,
+        Engine::Mssql => {
+            let mut client = mssql::connect(input).await?;
+            mssql::limit_lock_wait(&mut client, SCHEMA_LOCK_WAIT_S).await?;
+            mssql::fetch_schema_json(&mut client, schemas).await
+        }
         Engine::Sqlite => {
             let input = input.clone();
             blocking(move || sqlite::fetch_schema_json(&sqlite::open(&input)?)).await
