@@ -19,6 +19,9 @@ import { SettingsService } from "../persistence/settings.service";
 import { DocumentParser } from "../core/document-parser";
 import { TabsStore } from "../state/tabs.store";
 import { WorkspaceStore } from "../state/workspace.store";
+import { CanvasActions } from "../state/canvas-actions";
+import { LintStore } from "../state/lint.store";
+import { LINT_MARKER_OWNER, lintMarkers, registerEditorFeatures } from "./editor-features";
 import { DBML_MODEL_URI, addNavigationActions, registerDbmlServices } from "./dbml-language";
 import { loadMonaco } from "./monaco-loader";
 import { diffRange } from "./text-diff";
@@ -82,6 +85,8 @@ export class DbmlEditorComponent {
   private readonly models = new Map<string, MonacoNs.editor.ITextModel>();
   private lang: Awaited<typeof services> | null = null;
   private readonly settings = inject(SettingsService);
+  private readonly lint = inject(LintStore);
+  private readonly actions = inject(CanvasActions);
   private monaco: Monaco | null = null;
   private editor: MonacoNs.editor.IStandaloneCodeEditor | null = null;
   /** Set once Monaco is up, so the effects below re-run then. */
@@ -123,6 +128,20 @@ export class DbmlEditorComponent {
     effect(() => {
       const diags = this.store.diagnostics();
       untracked(() => this.applyMarkers(diags));
+    });
+    // Lint findings as warnings in the text. Their positions come from the last good parse, so
+    // they are cleared while the DBML has errors.
+    effect(() => {
+      const findings = this.lint.findings();
+      const view = this.store.view();
+      const clean = this.store.diagnostics().length === 0;
+      if (!this.ready()) return;
+      untracked(() => {
+        const model = this.editor?.getModel();
+        if (!this.monaco || !model) return;
+        const markers = clean ? lintMarkers(this.monaco, model.getValue(), view, findings) : [];
+        this.monaco.editor.setModelMarkers(model, LINT_MARKER_OWNER, markers);
+      });
     });
 
     effect(() => {
@@ -188,6 +207,17 @@ export class DbmlEditorComponent {
     this.lang = lang;
     lang?.sync(model.getValue());
     const navigation = lang ? addNavigationActions(monaco, editor, lang) : [];
+    features ??= registerEditorFeatures(monaco, {
+      text: () => this.store.dbml(),
+      view: () => this.store.view(),
+      findings: () => this.lint.findings(),
+      hasErrors: () => this.store.diagnostics().length > 0,
+      definitionAt: (m, p) => this.lang?.definitionAt(m, p)[0]?.range ?? null,
+      renameTable: (id, name) => this.actions.renameTable(id, name),
+      renameColumn: (tableId, field, name) => this.actions.renameColumn(tableId, field, name),
+      applyFix: (f) => this.lint.applyFix(f),
+      flash: (message) => this.store.flash(message),
+    });
     const sub = editor.onDidChangeModelContent(() => {
       const text = editor.getValue();
       lang?.sync(text);
@@ -208,6 +238,8 @@ export class DbmlEditorComponent {
     destroyRef.onDestroy(() => {
       sub.dispose();
       navigation.forEach((d) => d.dispose());
+      features?.forEach((d) => d.dispose());
+      features = null;
       editor.dispose();
       for (const m of this.models.values()) m.dispose();
       this.models.clear();
@@ -289,6 +321,8 @@ export class DbmlEditorComponent {
 }
 
 let registered = false;
+/** Rename and lint quick fixes, registered for the language by the live editor (and disposed with it). */
+let features: MonacoNs.IDisposable[] | null = null;
 let services: Promise<Awaited<ReturnType<typeof registerDbmlServices>> | null> | null = null;
 
 function registerDbml(monaco: Monaco, tokens: MonacoNs.languages.IMonarchLanguage): void {
