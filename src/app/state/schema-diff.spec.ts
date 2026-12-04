@@ -1,5 +1,5 @@
 import { EMPTY_VIEW, type VField, type VRef, type VTable, type ViewModel } from "../diagram/view-model";
-import { diffSchemas, isEmptyChange, summarizeChanges } from "./schema-diff";
+import { diffSchemas, isEmptyChange, otherChanges, summarizeChanges } from "./schema-diff";
 
 const field = (name: string, extra: Partial<VField> = {}): VField => ({
   name,
@@ -68,5 +68,17 @@ describe("diffSchemas", () => {
     expect(summarizeChanges(c)).toBe(
       "1 table added, 1 table removed, 1 column added, 1 column changed, 1 relationship added, 1 relationship removed",
     );
+  });
+
+  it("lists index, key and enum changes", async () => {
+    const other = await otherChanges(
+      "Enum e { a }\nTable t { id int [pk]\n v e\n Indexes { v [name: \"t_v\"] } }",
+      "Enum e { a\n b }\nTable t { id int [pk]\n v e [unique] }",
+    );
+    expect(other).toEqual(["Add value 'b' to enum public.e", "Add unique public.t.v", "Drop index t_v on public.t(v)"]);
+    expect(await otherChanges("Table t {", "Table t { id int }")).toEqual([]);
+    const c = { tablesAdded: [], tablesRemoved: [], tables: [], refsAdded: [], refsRemoved: [], other };
+    expect(isEmptyChange(c)).toBe(false);
+    expect(summarizeChanges(c)).toBe("3 indexes, keys or enums changed");
   });
 });

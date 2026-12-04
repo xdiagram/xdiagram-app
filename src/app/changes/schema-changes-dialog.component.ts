@@ -67,7 +67,14 @@ import type { SchemaReport } from "../state/workspace.store";
             }
           </ul>
         }
-        <p class="note">Indexes are not compared.</p>
+        @if (c.other?.length) {
+          <h3>Indexes, keys and enums</h3>
+          <ul>
+            @for (line of c.other; track line) {
+              <li>{{ line }}</li>
+            }
+          </ul>
+        }
       } @else {
         <p>The database's schema changed, but the two versions could not be compared table by table.</p>
       }

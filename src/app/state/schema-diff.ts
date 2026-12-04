@@ -1,4 +1,6 @@
 import { displayTable, refKey, type VField, type VRef, type VTable, type ViewModel } from "../diagram/view-model";
+import { describeOp, type Op } from "../migrate/diff";
+import { compareDbml } from "../migrate/migration";
 
 export interface ColumnChange {
   name: string;
@@ -13,7 +15,7 @@ export interface TableChange {
   changed: ColumnChange[];
 }
 
-/** What changed in a database between two reads of its schema. Indexes are not compared. */
+/** What changed in a database between two reads of its schema. */
 export interface SchemaChanges {
   tablesAdded: string[];
   tablesRemoved: string[];
@@ -21,6 +23,8 @@ export interface SchemaChanges {
   tables: TableChange[];
   refsAdded: string[];
   refsRemoved: string[];
+  /** Indexes, keys, checks and enums that changed, one line each (see `migrate/diff.ts`). */
+  other?: string[];
 }
 
 /** A column as one comparable line: type and the settings that matter for the schema. */
@@ -73,8 +77,24 @@ export function diffSchemas(before: ViewModel, after: ViewModel): SchemaChanges 
   };
 }
 
+/** The operations the banner lists under "Indexes, keys and enums" (tables, columns and refs have their own lists). */
+const OTHER_KINDS = new Set<Op["kind"]>([
+  "addIndex", "dropIndex", "addPrimaryKey", "dropPrimaryKey", "addUnique", "dropUnique", "addCheck", "dropCheck",
+  "createEnum", "dropEnum", "addEnumValue", "removeEnumValue",
+]);
+
+/** Index, key, check and enum changes between two DBML texts, or [] when either does not parse. */
+export async function otherChanges(before: string, after: string): Promise<string[]> {
+  try {
+    const { diff } = await compareDbml(before, after);
+    return diff.ops.filter((o) => OTHER_KINDS.has(o.kind)).map(describeOp);
+  } catch {
+    return [];
+  }
+}
+
 export function isEmptyChange(c: SchemaChanges): boolean {
-  return !c.tablesAdded.length && !c.tablesRemoved.length && !c.tables.length && !c.refsAdded.length && !c.refsRemoved.length;
+  return !c.tablesAdded.length && !c.tablesRemoved.length && !c.tables.length && !c.refsAdded.length && !c.refsRemoved.length && !c.other?.length;
 }
 
 /** "2 tables added, 3 columns changed, 1 relationship removed". */
@@ -89,5 +109,6 @@ export function summarizeChanges(c: SchemaChanges): string {
     ...count(sum((t) => t.changed.length), "column", "columns", "changed"),
     ...count(c.refsAdded.length, "relationship", "relationships", "added"),
     ...count(c.refsRemoved.length, "relationship", "relationships", "removed"),
+    ...count(c.other?.length ?? 0, "index, key or enum", "indexes, keys or enums", "changed"),
   ].join(", ");
 }

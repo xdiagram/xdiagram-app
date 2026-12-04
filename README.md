@@ -114,13 +114,16 @@ every change made on the canvas is an edit to it.
   you add stay with that database, also after closing the tab or the app (there is nothing to
   save). On **Refresh**, or the next time you connect, what changed in the database is merged
   into your text (three-way, line by line, against the schema as last read). A banner then says
-  what changed, with a **Details** list (tables, columns, relationships; indexes are not compared).
+  what changed, with a **Details** list (tables, columns, relationships, and indexes, keys, checks
+  and enums).
   Where you and the database changed the same lines, the database's version is kept and Details
   shows your lines so you can copy them back. **Discard DBML edits** (palette) goes back to the
   database's schema.
 - **Export**:
   - PNG, SVG or `.dbml`.
   - **SQL DDL** for PostgreSQL, MySQL, SQL Server or Oracle (see below).
+  - **Migration SQL**: compare two schemas and get the script from one to the other (see
+    "Migrations" below).
   - **Sample data**: INSERT scripts with fake but consistent rows. Parents come first so every
     foreign key points at a generated row, and keys and unique columns stay unique. Values follow
     the type and column name (emails, names, prices, dates…). A seed makes it repeatable. There are
@@ -327,6 +330,57 @@ and the rows load without it.
 
 Filtering is read-only like the rest of the browser. Values are always bound parameters, columns are
 checked against the live table, and operators come from a fixed list. There is no free SQL box.
+
+## Migrations
+
+**Export → Migration SQL (compare schemas)…** (or the palette) compares two schemas and writes
+the script that takes the first ("From") to the second ("To"). Each side is one of:
+
+- this tab's DBML, its database as last read, or its file as saved;
+- another open tab;
+- a saved connection, as last read (no connection is opened);
+- a `.dbml` file.
+
+On a database tab it starts from **as last read → my DBML**: edit the schema in the editor or on
+the canvas, and the dialog gives the `ALTER` statements that make the database match. Refresh first
+if the database may have changed since it was last read.
+
+The dialog lists the changes (those that delete data in red), what to check before running, and
+the script for **PostgreSQL, MySQL or SQL Server**, with **Copy** and **Save .sql**. xdiagram never
+runs it.
+
+- **Compared:** tables, columns (type, NOT NULL, default, increment), primary keys, unique
+  columns, indexes, checks, foreign keys (columns, target, ON DELETE / ON UPDATE) and enums.
+- **Order:** foreign keys and constraints that go away are dropped first, then enums, columns and
+  tables change, then new tables, columns, constraints and foreign keys are added, so the script
+  runs from top to bottom.
+- **Marked ⚠ and listed in the header:**
+  - dropping a table or column;
+  - a type change that is not a widening (a longer `varchar`, `int` → `bigint` and more decimal
+    digits are fine);
+  - NOT NULL on a column that may hold NULLs;
+  - a NOT NULL column added without a default;
+  - removing an enum value.
+- **Renames** are a drop and an add. When a dropped and an added column (or table) look alike, the
+  header says so; rename it by hand instead to keep its data.
+- **Names:** constraints without a name in the DBML are dropped by the database's default name
+  (PostgreSQL), or by looking the name up in the catalog (SQL Server). On MySQL an unnamed foreign
+  key comes with the query that finds its name.
+- **Dialects:**
+  - PostgreSQL adds enum values with `ALTER TYPE … ADD VALUE`, and cannot remove one in place.
+  - MySQL changes a column with `MODIFY COLUMN` and its whole definition; enums are written on
+    their columns.
+  - SQL Server changes type and nullability together, and replaces a default by dropping its
+    constraint. Enums become `CHECK (… IN (…))`.
+  - Types written for another dialect are converted like the DDL export does.
+- **Not migrated:** views, many-to-many relationships, and changes to increment
+  (identity / auto-increment). The header lists them.
+
+Checked on PostgreSQL 18 by applying a script with `psql` and reading the schema again: nothing
+was left to migrate. MySQL and SQL Server scripts are unit-tested only.
+
+Code: `src/app/migrate/` (`schema-model.ts`, `diff.ts`, `alter-sql.ts`, all unit-tested) and
+`compare-dialog.component.ts`.
 
 ## SQL DDL import and export
 

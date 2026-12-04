@@ -18,7 +18,7 @@ import { type MergeConflict, mergeDbml } from "../editor/merge";
 import { CanvasHistory, type HistoryEntry, type LayoutState } from "./canvas-history";
 import { type Arrangement, type Placement, fromSaved, renameInDoc, toSaved } from "./arrangements";
 import type { ModulesDoc } from "../modules/types";
-import { type SchemaChanges, diffSchemas, isEmptyChange } from "./schema-diff";
+import { type SchemaChanges, diffSchemas, isEmptyChange, otherChanges } from "./schema-diff";
 import type { Engine } from "../core/tauri-api.service";
 import {
   ConnectionProfile,
@@ -319,8 +319,8 @@ export class WorkspaceStore {
   /** Compares two reads of the database for the banner (in the parse worker, off the main thread). */
   private async reportSchemaChanges(before: string, after: string, conflicts: MergeConflict[], label: string): Promise<void> {
     const key = this.layoutKey;
-    const [a, b] = await this.parser.views([before, after]);
-    const changes = a && b ? diffSchemas(a, b) : null;
+    const [[a, b], other] = await Promise.all([this.parser.views([before, after]), otherChanges(before, after)]);
+    const changes = a && b ? { ...diffSchemas(a, b), other } : null;
     if (key !== this.layoutKey) return; // another document was opened meanwhile
     if (changes && isEmptyChange(changes) && !conflicts.length) return;
     this.schemaChanges.set({ label, changes, conflicts });
