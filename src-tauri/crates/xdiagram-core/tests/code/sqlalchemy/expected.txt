@@ -1,0 +1,21 @@
+model app/models.py OrderItem -> public.order_items (order_id=order_id, sku=sku, qty=qty)
+model app/models.py User -> public.users (id=id, email=email, nickname=nick)
+app/models.py:9 public.users model sqlalchemy high
+app/models.py:10 public.users model sqlalchemy high
+app/models.py:12 public.users.id model sqlalchemy high
+app/models.py:13 public.users.email model sqlalchemy high
+app/models.py:14 public.users.nick model sqlalchemy high
+app/models.py:17 public.order_items model sqlalchemy high
+app/models.py:18 public.order_items model sqlalchemy high
+app/models.py:19 public.order_items.order_id model sqlalchemy high
+app/models.py:20 public.order_items.sku model sqlalchemy high
+app/models.py:21 public.order_items.qty model sqlalchemy high
+app/queries.py:7 public.users read sqlalchemy medium
+app/queries.py:7 public.users.email read sqlalchemy medium
+app/queries.py:11 public.users write sqlalchemy medium
+app/queries.py:11 public.users.id read sqlalchemy medium
+app/queries.py:11 public.users.nick write sqlalchemy medium
+app/queries.py:15 public.order_items write sqlalchemy medium
+app/queries.py:15 public.order_items.order_id write sqlalchemy medium
+app/queries.py:15 public.order_items.sku write sqlalchemy medium
+app/queries.py:15 public.order_items.qty write sqlalchemy medium

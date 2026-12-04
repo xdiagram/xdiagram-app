@@ -30,3 +30,4 @@ russh = { version = "0.65", default-features = false, features = ["ring", "rsa",
 schemars = { version = "1", optional = true }
 # Walking a linked code folder the way git sees it (.gitignore honoured).
 ignore = "0.4.35"
+regex = "1.13.2"

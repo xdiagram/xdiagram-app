@@ -150,3 +150,30 @@ fn stops_when_asked_and_refuses_a_missing_folder() {
     assert!(index_code(Path::new("/no/such/folder"), &shop(), None, "k", &|| false).is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Each framework's fixture repository (`tests/code/<framework>/`) against `expected.txt` in it.
+/// `UPDATE_EXPECTED=1 cargo test` rewrites those files.
+#[test]
+fn orm_adapters_match_their_fixtures() {
+    let schema = schema(&[
+        ("public", "users", &["id", "email", "nick", "created_at"]),
+        ("public", "orders", &["id", "user_id", "total", "status"]),
+        ("public", "order_items", &["order_id", "sku", "qty"]),
+    ]);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/code");
+    let mut failed = Vec::new();
+    for framework in ["prisma", "typeorm", "django", "sqlalchemy", "efcore", "jpa"] {
+        let dir = root.join(framework);
+        let index = index_code(&dir, &schema, None, "k", &|| false).unwrap();
+        let mut got: Vec<String> = index.models.iter().map(|m| format!("model {} {} -> {} ({})", m.file, m.class, m.table, m.fields.iter().map(|f| format!("{}={}", f.field, f.column)).collect::<Vec<_>>().join(", "))).collect();
+        got.extend(lines(&index));
+        let got = got.join("\n") + "\n";
+        let path = dir.join("expected.txt");
+        if std::env::var_os("UPDATE_EXPECTED").is_some() {
+            std::fs::write(&path, &got).unwrap();
+        } else if std::fs::read_to_string(&path).unwrap_or_default() != got {
+            failed.push(format!("{framework}:\n{got}"));
+        }
+    }
+    assert!(failed.is_empty(), "differs from expected.txt:\n{}", failed.join("\n"));
+}

@@ -1,0 +1,21 @@
+model src/main/kotlin/shop/Order.kt Order -> public.orders (id=id, user=user_id, total=total, status=status)
+model src/main/java/shop/User.java User -> public.users (id=id, email=email, nickname=nick)
+src/main/java/shop/orderservice.java:14 public.orders read jpa medium
+src/main/java/shop/orderservice.java:18 public.users read jpa medium
+src/main/java/shop/orderservice.java:18 public.users.email read jpa medium
+src/main/java/shop/orderservice.java:18 public.users write jpa medium
+src/main/java/shop/user.java:6 public.users model jpa high
+src/main/java/shop/user.java:7 public.users model jpa high
+src/main/java/shop/user.java:10 public.users.id model jpa high
+src/main/java/shop/user.java:13 public.users.email model jpa high
+src/main/java/shop/user.java:16 public.users.nick model jpa high
+src/main/java/shop/userrepository.java:3 public.users reference jpa medium
+src/main/java/shop/userrepository.java:4 public.users.email read jpa medium
+src/main/java/shop/userrepository.java:6 public.users read sql high
+src/main/java/shop/userrepository.java:6 public.users.nick read sql high
+src/main/kotlin/shop/order.kt:4 public.orders model jpa high
+src/main/kotlin/shop/order.kt:5 public.orders model jpa high
+src/main/kotlin/shop/order.kt:6 public.orders.id model jpa high
+src/main/kotlin/shop/order.kt:7 public.orders.user_id model jpa high
+src/main/kotlin/shop/order.kt:8 public.orders.total model jpa high
+src/main/kotlin/shop/order.kt:9 public.orders.status model jpa high

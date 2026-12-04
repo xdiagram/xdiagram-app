@@ -1,0 +1,22 @@
+model Models/OrderItem.cs OrderItem -> public.order_items (Quantity=qty, OrderId=order_id, Sku=sku)
+model Models/User.cs User -> public.users (Id=id, Email=email, Nickname=nick)
+data/shopcontext.cs:3 public.users model efcore high
+data/shopcontext.cs:4 public.order_items model efcore high
+data/shopcontext.cs:8 public.users model efcore high
+data/shopcontext.cs:11 public.order_items model efcore high
+data/shopcontext.cs:12 public.order_items model efcore high
+data/shopcontext.cs:12 public.order_items.qty model efcore high
+models/orderitem.cs:1 public.order_items model efcore high
+models/orderitem.cs:3 public.order_items.order_id model efcore high
+models/orderitem.cs:4 public.order_items.sku model efcore high
+models/orderitem.cs:5 public.order_items.qty model efcore high
+models/user.cs:3 public.users model efcore high
+models/user.cs:5 public.users.id model efcore high
+models/user.cs:6 public.users.email model efcore high
+models/user.cs:8 public.users.nick model efcore high
+services/userservice.cs:6 public.users read efcore medium
+services/userservice.cs:6 public.users.email read efcore medium
+services/userservice.cs:9 public.users write efcore medium
+services/userservice.cs:9 public.users.id read efcore medium
+services/userservice.cs:9 public.users.nick write efcore medium
+services/userservice.cs:13 public.order_items write efcore medium

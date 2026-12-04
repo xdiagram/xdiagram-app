@@ -1,0 +1,20 @@
+model shop/models.py Order -> public.orders (user=user_id, user_id=user_id, total=total, status=status)
+model shop/models.py User -> public.users (email=email, nick=nick, created_at=created_at)
+shop/models.py:4 public.users model django high
+shop/models.py:5 public.users.email model django high
+shop/models.py:6 public.users.nick model django high
+shop/models.py:7 public.users.created_at model django high
+shop/models.py:10 public.users model django high
+shop/models.py:13 public.orders model django high
+shop/models.py:14 public.orders.user_id model django high
+shop/models.py:15 public.orders.total model django high
+shop/models.py:16 public.orders.status model django high
+shop/models.py:19 public.orders model django high
+shop/views.py:5 public.orders read django medium
+shop/views.py:5 public.orders.user_id read django medium
+shop/views.py:5 public.orders.status read django medium
+shop/views.py:5 public.orders.total read django medium
+shop/views.py:9 public.users write django medium
+shop/views.py:9 public.users.nick write django medium
+shop/views.py:13 public.users write django medium
+shop/views.py:13 public.users.email write django medium

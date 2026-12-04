@@ -1,0 +1,22 @@
+model prisma/schema.prisma Order -> public.orders (id=id, userId=user_id, total=total, status=status)
+model prisma/schema.prisma User -> public.users (id=id, email=email, nickname=nick, createdAt=created_at)
+prisma/schema.prisma:1 public.users model prisma high
+prisma/schema.prisma:2 public.users.id model prisma high
+prisma/schema.prisma:3 public.users.email model prisma high
+prisma/schema.prisma:4 public.users.nick model prisma high
+prisma/schema.prisma:5 public.users.created_at model prisma high
+prisma/schema.prisma:7 public.users model prisma high
+prisma/schema.prisma:10 public.orders model prisma high
+prisma/schema.prisma:11 public.orders.id model prisma high
+prisma/schema.prisma:12 public.orders.user_id model prisma high
+prisma/schema.prisma:14 public.orders.total model prisma high
+prisma/schema.prisma:15 public.orders.status model prisma high
+prisma/schema.prisma:16 public.orders model prisma high
+src/users.ts:3 public.users read prisma medium
+src/users.ts:3 public.users.email read prisma medium
+src/users.ts:6 public.users write prisma medium
+src/users.ts:6 public.users.id read prisma medium
+src/users.ts:6 public.users.nick write prisma medium
+src/users.ts:9 public.orders read prisma medium
+src/users.ts:9 public.orders.total read prisma medium
+src/users.ts:9 public.orders.status read prisma medium

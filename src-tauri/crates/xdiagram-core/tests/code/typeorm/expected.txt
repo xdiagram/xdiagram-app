@@ -1,0 +1,21 @@
+model src/entity/OrderItem.ts OrderItem -> public.order_items (orderId=order_id, sku=sku, qty=qty)
+model src/entity/User.ts User -> public.users (id=id, email=email, nickname=nick)
+src/entity/orderitem.ts:4 public.order_items model typeorm high
+src/entity/orderitem.ts:5 public.order_items.order_id model typeorm high
+src/entity/orderitem.ts:6 public.order_items.sku model typeorm high
+src/entity/orderitem.ts:7 public.order_items.qty model typeorm high
+src/entity/user.ts:3 public.users model typeorm high
+src/entity/user.ts:4 public.users model typeorm high
+src/entity/user.ts:6 public.users.id model typeorm high
+src/entity/user.ts:9 public.users.email model typeorm high
+src/entity/user.ts:12 public.users.nick model typeorm high
+src/users.service.ts:6 public.users read typeorm medium
+src/users.service.ts:6 public.users.email read typeorm medium
+src/users.service.ts:6 public.users.nick read typeorm medium
+src/users.service.ts:10 public.users write typeorm medium
+src/users.service.ts:10 public.users.id read typeorm medium
+src/users.service.ts:10 public.users.nick write typeorm medium
+src/users.service.ts:14 public.order_items read typeorm medium
+src/users.service.ts:14 public.order_items.qty read typeorm medium
+src/users.service.ts:18 public.order_items write typeorm medium
+src/users.service.ts:18 public.order_items.order_id read typeorm medium

@@ -146,6 +146,7 @@ pub fn index_code(root: &Path, schema: &DatabaseSchema, cache_dir: Option<&Path>
     let models = ModelIndex::new(files.iter().map(|f| (f.rel.as_str(), entries[&f.rel].models.as_slice())), &names);
     let fingerprint = fnv1a64(&format!("{}:{}:{}", cache::VERSION, names.fingerprint, models.fingerprint));
     let same = old.fingerprint == fingerprint;
+    let names = names.with_models(&models.models);
 
     // Pass 2: each file's usages.
     let todo: Vec<&walk::SourceFile> = files.iter().filter(|f| !(same && unchanged.contains(f.rel.as_str()))).collect();
@@ -264,8 +265,11 @@ fn scan_file(rel: &str, text: &str, lang: Lang, names: &SchemaNames, models: &Mo
     dedup(out)
 }
 
-/// One usage per line, table, column and kind: the surest one.
+/// One usage per line, table, column and kind: the surest one. A table's name on a line that
+/// already uses the table otherwise (its model, its SQL) adds nothing.
 fn dedup(mut usages: Vec<CodeUsage>) -> Vec<CodeUsage> {
+    let named: HashSet<(u32, String)> = usages.iter().filter(|u| u.kind != UsageKind::Reference && u.via != Via::Name).map(|u| (u.line, u.table.clone())).collect();
+    usages.retain(|u| u.via != Via::Name || !named.contains(&(u.line, u.table.clone())));
     usages.sort_by(|a, b| (a.line, &a.table, &a.column, a.kind, std::cmp::Reverse(a.confidence), a.col).cmp(&(b.line, &b.table, &b.column, b.kind, std::cmp::Reverse(b.confidence), b.col)));
     usages.dedup_by(|b, a| a.line == b.line && a.table == b.table && a.column == b.column && a.kind == b.kind);
     usages.sort_by_key(|u| (u.line, u.col));

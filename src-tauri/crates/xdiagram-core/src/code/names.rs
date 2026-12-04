@@ -24,7 +24,7 @@ pub fn literal_table<'n>(content: &str, names: &'n SchemaNames) -> Option<(&'n s
         return None;
     }
     let parts: Vec<&str> = text.split('.').collect();
-    let key = names.table(&parts)?;
+    let key = names.table_only(&parts)?;
     let distinctive = parts.len() > 1 || text.contains('_') || (text.chars().count() >= 6 && !COMMON.iter().any(|c| c.eq_ignore_ascii_case(text)));
     Some((key, if distinctive { Confidence::Medium } else { Confidence::Low }))
 }
