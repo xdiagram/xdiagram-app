@@ -1,8 +1,9 @@
 //! SQL Server: port of `@dbml/connector`'s MSSQL connector (connectors/mssql/index.ts), plus
-//! read-only browsing. One deliberate fix: referential actions are reported as `SET NULL` /
-//! `SET DEFAULT` (the connector passes `SET_NULL`, which DBML rejects, breaking the document).
+//! read-only browsing. Deliberate fixes: referential actions are reported as `SET NULL` /
+//! `SET DEFAULT` (the connector passes `SET_NULL`, which DBML rejects, breaking the document),
+//! and indexes are read key column by key column (see the index query).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row, ToSql};
@@ -179,6 +180,48 @@ fn referential_action(desc: Option<String>) -> Option<String> {
     desc.filter(|a| a != "NO_ACTION").map(|a| a.replace('_', " "))
 }
 
+/// One key column of an index, as the index query returns it (in key order).
+struct IndexKeyRow {
+    schema: String,
+    table: String,
+    index: String,
+    unique: bool,
+    primary: bool,
+    partial: bool,
+    index_type: String,
+    column: String,
+}
+
+/// Consecutive rows of the same index become one index.
+fn group_index_keys(rows: Vec<IndexKeyRow>) -> Vec<super::introspect::IndexRow> {
+    let mut out: Vec<super::introspect::IndexRow> = Vec::new();
+    for r in rows {
+        let column = IndexColumn { kind: "column".into(), value: r.column };
+        if let Some(last) = out.last_mut().filter(|l| l.table_schema == r.schema && l.table_name == r.table && l.index_name == r.index) {
+            last.columns.push(column);
+            continue;
+        }
+        out.push(super::introspect::IndexRow {
+            table_schema: r.schema,
+            table_name: r.table,
+            index_name: r.index,
+            is_unique: r.unique,
+            is_primary: r.primary,
+            is_partial: r.partial,
+            index_type: r.index_type,
+            columns: vec![column],
+            constraint_type: if r.primary {
+                Some("PRIMARY KEY".into())
+            } else if r.unique {
+                Some("UNIQUE".into())
+            } else {
+                None
+            },
+        });
+    }
+    out
+}
+
 pub async fn fetch_schema_json(client: &mut MsClient, schemas: &[String]) -> Result<DatabaseSchema, AppError> {
     let mut schema = DatabaseSchema::default();
 
@@ -268,69 +311,51 @@ pub async fn fetch_schema_json(client: &mut MsClient, schemas: &[String]) -> Res
         });
     }
 
-    // Indexes: PK/UNIQUE become column settings (all their columns, as the connector does);
-    // others go to the indexes block.
+    // Indexes, one row per key column (INCLUDE columns are not keys). A PK or UNIQUE index on one
+    // column becomes a column setting, everything else an entry in the indexes block, as on
+    // PostgreSQL. Differs from the connector, which took the clustered index for the primary key,
+    // marked every column of a composite PK/UNIQUE index `[pk]`/`[unique]` on its own, listed
+    // INCLUDE columns as keys, and matched tables by name only (dropping the indexes of any
+    // table named `dt…`).
     let sql = format!(
         r#"
-        WITH user_tables AS (
-          SELECT TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-          WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME NOT LIKE 'dt%' AND TABLE_NAME NOT LIKE 'syscs%'
-            AND TABLE_NAME NOT LIKE 'sysss%' AND TABLE_NAME NOT LIKE 'sysrs%' AND TABLE_NAME NOT LIKE 'sysxlgc%'
-        ),
-        index_info AS (
-          SELECT SCHEMA_NAME(t.schema_id) AS table_schema, OBJECT_NAME(i.object_id) AS table_name, i.name AS index_name,
-                 CAST(i.is_unique AS INT) AS is_unique, CASE WHEN i.type = 1 THEN 1 ELSE 0 END AS is_primary, i.type_desc AS index_type,
-                 STUFF((SELECT ', ' + c.name FROM sys.index_columns ic
-                        JOIN sys.columns c ON ic.column_id = c.column_id AND ic.object_id = c.object_id
-                        WHERE ic.index_id = i.index_id AND ic.object_id = i.object_id
-                          AND OBJECT_NAME(ic.object_id) IN (SELECT TABLE_NAME FROM user_tables)
-                        ORDER BY ic.key_ordinal FOR XML PATH('')), 1, 2, '') AS columns,
-                 CASE WHEN i.type = 1 THEN 'PRIMARY KEY' WHEN i.is_unique = 1 THEN 'UNIQUE' ELSE NULL END AS constraint_type
-          FROM sys.indexes i JOIN sys.tables t ON i.object_id = t.object_id
-          WHERE t.is_ms_shipped = 0 AND i.type <> 0
-        )
-        SELECT ut.TABLE_SCHEMA, ut.TABLE_NAME, ii.index_name, ii.is_unique, ii.is_primary, ii.index_type, ii.columns, ii.constraint_type
-        FROM user_tables ut
-        LEFT JOIN index_info ii ON ut.TABLE_NAME = ii.table_name AND ut.TABLE_SCHEMA = ii.table_schema
-        WHERE ii.columns IS NOT NULL {filter}
-        ORDER BY ut.TABLE_NAME, ii.constraint_type, ii.index_name
+        SELECT s.name, t.name, i.name, CAST(i.is_unique AS INT), CAST(i.is_primary_key AS INT),
+               CAST(i.has_filter AS INT), i.type_desc, c.name
+        FROM sys.indexes i
+        JOIN sys.tables t ON t.object_id = i.object_id
+        JOIN sys.schemas s ON s.schema_id = t.schema_id
+        JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+        JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE t.is_ms_shipped = 0 AND i.type <> 0 AND i.is_hypothetical = 0
+          AND ic.is_included_column = 0 AND ic.key_ordinal > 0 {filter}
+        ORDER BY s.name, t.name, i.is_primary_key DESC, i.name, ic.key_ordinal
         "#,
-        filter = schema_filter("ut.TABLE_SCHEMA", schemas)
+        filter = schema_filter("s.name", schemas)
     );
-    let mut indexes: BTreeMap<String, Vec<Index>> = BTreeMap::new();
-    for r in rows(client, &sql, &params(schemas)).await? {
-        let columns_text = s(&r, 6).unwrap_or_default();
-        if columns_text == "null" || columns_text.trim().is_empty() {
-            continue;
-        }
-        let key = format!("{}.{}", s(&r, 0).unwrap_or_default(), s(&r, 1).unwrap_or_default());
-        let columns: Vec<String> = columns_text.split(',').map(|c| c.trim().to_string()).collect();
-        match s(&r, 7).as_deref() {
-            Some(ctype @ ("PRIMARY KEY" | "UNIQUE")) => {
-                let table = schema.table_constraints.entry(key).or_default();
-                for c in columns {
-                    let entry = table.entry(c).or_default();
-                    if ctype == "PRIMARY KEY" {
-                        entry.pk = Some(true);
-                    }
-                    if ctype == "UNIQUE" && entry.pk != Some(true) {
-                        entry.unique = Some(true);
-                    }
-                }
-            }
-            _ => {
-                let primary = n(&r, 4) != 0;
-                indexes.entry(key).or_default().push(Index {
-                    name: s(&r, 2).unwrap_or_default(),
-                    index_type: s(&r, 5),
-                    columns: columns.into_iter().map(|c| IndexColumn { kind: "column".into(), value: c }).collect(),
-                    pk: Some(primary),
-                    unique: Some(!primary && n(&r, 3) != 0),
-                });
-            }
+    let key_rows: Vec<IndexKeyRow> = rows(client, &sql, &params(schemas))
+        .await?
+        .iter()
+        .map(|r| IndexKeyRow {
+            schema: s(r, 0).unwrap_or_default(),
+            table: s(r, 1).unwrap_or_default(),
+            index: s(r, 2).unwrap_or_default(),
+            unique: n(r, 3) != 0,
+            primary: n(r, 4) != 0,
+            partial: n(r, 5) != 0,
+            index_type: s(r, 6).unwrap_or_default(),
+            column: s(r, 7).unwrap_or_default(),
+        })
+        .collect();
+    let (indexes, constraints) = super::introspect::split_indexes(group_index_keys(key_rows));
+    schema.indexes = indexes;
+    for (table, columns) in constraints {
+        let entry = schema.table_constraints.entry(table).or_default();
+        for (column, c) in columns {
+            let e = entry.entry(column).or_default();
+            e.pk = e.pk.or(c.pk);
+            e.unique = e.unique.or(c.unique);
         }
     }
-    schema.indexes = indexes;
 
     // CHECK constraints: column-level ones become column settings.
     let sql = format!(
@@ -467,6 +492,41 @@ mod tests {
         assert_eq!(dbdefault("(getdate()-(1))", "expression").value, "getdate()-1");
         assert_eq!(referential_action(Some("SET_NULL".into())).as_deref(), Some("SET NULL"));
         assert_eq!(referential_action(Some("NO_ACTION".into())), None);
+    }
+
+    #[test]
+    fn index_keys() {
+        let row = |index: &str, unique: bool, primary: bool, index_type: &str, column: &str| IndexKeyRow {
+            schema: "dbo".into(),
+            table: "orders".into(),
+            index: index.into(),
+            unique,
+            primary,
+            partial: false,
+            index_type: index_type.into(),
+            column: column.into(),
+        };
+        let grouped = group_index_keys(vec![
+            // A nonclustered primary key is still the primary key.
+            row("PK_orders", true, true, "NONCLUSTERED", "id"),
+            // A clustered index that is not the primary key is not.
+            row("IX_orders_created", false, false, "CLUSTERED", "created_at"),
+            row("UQ_orders_org_number", true, false, "NONCLUSTERED", "org_id"),
+            row("UQ_orders_org_number", true, false, "NONCLUSTERED", "number"),
+            row("UQ_orders_ref", true, false, "NONCLUSTERED", "R&D, ref"),
+        ]);
+        assert_eq!(grouped.len(), 4);
+        let (indexes, constraints) = super::super::introspect::split_indexes(grouped);
+        let cols = &constraints["dbo.orders"];
+        assert_eq!(cols["id"].pk, Some(true));
+        assert_eq!(cols["R&D, ref"].unique, Some(true));
+        // A composite unique index stays one index: neither column is unique on its own.
+        assert!(!cols.contains_key("org_id") && !cols.contains_key("number"));
+        let idx = &indexes["dbo.orders"];
+        assert_eq!(idx.len(), 2);
+        assert_eq!((idx[0].name.as_str(), idx[0].pk, idx[0].unique), ("IX_orders_created", Some(false), Some(false)));
+        assert_eq!(idx[1].columns.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["org_id", "number"]);
+        assert_eq!(idx[1].unique, Some(true));
     }
 
     #[test]

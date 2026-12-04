@@ -417,6 +417,10 @@ connector on purpose where the connector is buggy:
   `NO INHERIT` constraints come out whole instead of garbled or missing.
 - A partial unique index (`… WHERE …`) stays an index instead of marking its column `[unique]`.
 - SQL Server referential actions are written `SET NULL`, not `SET_NULL`, which DBML rejects.
+- SQL Server indexes are read key column by key column. The connector took the clustered index for
+  the primary key, marked each column of a composite primary key or unique index `[pk]` / `[unique]`
+  on its own, listed `INCLUDE` columns as keys, escaped `&` and `<` in column names, and dropped
+  the indexes of tables named `dt…`.
 - Backtick-quoted identifiers inside expressions (MySQL CHECK clauses, SQLite) are unquoted. DBML
   delimits expressions with backticks, so the connector's MySQL output does not parse.
 
