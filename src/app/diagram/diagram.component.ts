@@ -20,6 +20,7 @@ import { CanvasActions } from "../state/canvas-actions";
 import { LintStore } from "../state/lint.store";
 import { QueryStore } from "../state/query.store";
 import { ThemeService } from "../core/theme.service";
+import { SettingsService } from "../persistence/settings.service";
 import { profileSummary } from "../data/profile-format";
 import { WorkloadStore } from "../state/workload.store";
 import { ModulesStore } from "../state/modules.store";
@@ -28,6 +29,7 @@ import { PathBarComponent } from "../paths/path-bar.component";
 import { DiagramHandle, WorkspaceStore } from "../state/workspace.store";
 import { CanvasMenuAction, CanvasMenuComponent, CanvasMenuState } from "./context-menu.component";
 import { MinimapComponent } from "./minimap.component";
+import { align, distribute } from "./align";
 import {
   BADGE_W,
   EdgeRoute,
@@ -340,6 +342,7 @@ export class DiagramComponent implements DiagramHandle {
   private readonly lint = inject(LintStore);
   private readonly query = inject(QueryStore);
   private readonly theme = inject(ThemeService);
+  private readonly settings = inject(SettingsService);
   private readonly hostRef = viewChild.required<ElementRef<HTMLDivElement>>("host");
   private readonly el = inject(ElementRef<HTMLElement>);
 
@@ -962,6 +965,12 @@ export class DiagramComponent implements DiagramHandle {
         if (b) moves[t] = { x: Math.round(b.x), y: Math.round(b.y) };
       }
       moves[id] = { x: Math.round(node.x()), y: Math.round(node.y()) };
+      // Snap the dragged table to the grid; the rest of the selection keeps its offsets.
+      if (this.settings.settings().snapToGrid) {
+        const dx = snap(moves[id].x) - moves[id].x;
+        const dy = snap(moves[id].y) - moves[id].y;
+        for (const t of Object.keys(moves)) moves[t] = { x: moves[t].x + dx, y: moves[t].y + dy };
+      }
       // One call, so moving a whole selection is one undo step.
       this.store.moveTables(moves);
     });
@@ -1194,6 +1203,17 @@ export class DiagramComponent implements DiagramHandle {
     const ids = m.count > 1 ? [...this.selection].filter((id) => this.scene?.tables.has(id)) : box ? [box.table.id] : [];
     const labels = ids.map((id) => this.scene?.tables.get(id)?.table.label ?? displayTable(id));
     switch (action.kind) {
+      case "align":
+      case "distribute": {
+        const boxes = new Map(ids.flatMap((id) => {
+          const b = this.scene?.tables.get(id);
+          return b ? [[id, { x: b.x, y: b.y, w: b.w, h: b.h }] as const] : [];
+        }));
+        const moves = action.kind === "align" ? align(boxes, action.mode) : distribute(boxes, action.mode);
+        // One call: one undo step.
+        if (Object.keys(moves).length) this.store.moveTables(moves);
+        break;
+      }
       case "renameTable":
         if (box) this.startRenameTable(box);
         break;
@@ -1934,10 +1954,12 @@ export class DiagramComponent implements DiagramHandle {
   exportPng(): string | null {
     const stage = this.stage;
     if (!stage || !this.scene || this.scene.tables.size === 0) return null;
-    // Exports use the light palette, without hover/selection state or the live overlay.
+    // Exports use the light palette (or the shown one, per Settings), without hover/selection
+    // state or the live overlay.
     const saved = { palette: this.palette, selection: this.selection, hoverTable: this.hoverTable, scale: stage.scaleX(), pos: stage.position() };
+    const palette = this.exportPalette();
     this.exporting = true;
-    this.palette = LIGHT;
+    this.palette = palette;
     this.selection = new Set();
     this.hoverTable = null;
     this.rerender();
@@ -1946,7 +1968,7 @@ export class DiagramComponent implements DiagramHandle {
     const pad = 40;
     const w = b.w + pad * 2;
     const h = b.h + pad * 2;
-    const bg = new Konva.Rect({ x: b.x - pad, y: b.y - pad, width: w, height: h, fill: LIGHT.background, listening: false });
+    const bg = new Konva.Rect({ x: b.x - pad, y: b.y - pad, width: w, height: h, fill: palette.background, listening: false });
     this.layer.add(bg);
     bg.moveToBottom();
     stage.scale({ x: 1, y: 1 });
@@ -1971,7 +1993,11 @@ export class DiagramComponent implements DiagramHandle {
 
   exportSvg(): string | null {
     if (!this.scene || this.scene.tables.size === 0) return null;
-    return sceneToSvg(this.scene, LIGHT, this.store.exportBaseName());
+    return sceneToSvg(this.scene, this.exportPalette(), this.store.exportBaseName());
+  }
+
+  private exportPalette(): DiagramPalette {
+    return this.settings.settings().exportTheme === "current" ? currentPalette() : LIGHT;
   }
 }
 
@@ -2021,6 +2047,9 @@ const ZONE_LABEL_MAX = 34;
 const ZONE_TITLE_PX = 22;
 /** Nodes this close to the viewport (screen pixels) are drawn too, so panning shows no gaps. */
 const CULL_MARGIN = 200;
+
+/** Dropped tables snap to the background grid (Settings → Diagram). */
+const snap = (v: number) => Math.round(v / GRID) * GRID;
 
 /** Everything a table's node is drawn from, besides its position. */
 function tableSig(box: TableBox): string {

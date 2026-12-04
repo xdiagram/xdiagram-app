@@ -12,4 +12,11 @@ describe("settings", () => {
     expect(s.autoReloadFiles).toBe(true);
     expect(normalizeSettings({ theme: "neon" }).theme).toBe("system");
   });
+
+  it("keeps the diagram settings in range", () => {
+    const s = normalizeSettings({ layoutDirection: "up", snapToGrid: "yes", exportTheme: "dark" });
+    expect([s.layoutDirection, s.snapToGrid, s.exportTheme, s.readViews]).toEqual(["right", false, "light", true]);
+    const t = normalizeSettings({ layoutDirection: "down", snapToGrid: true, exportTheme: "current", readViews: false });
+    expect([t.layoutDirection, t.snapToGrid, t.exportTheme, t.readViews]).toEqual(["down", true, "current", false]);
+  });
 });

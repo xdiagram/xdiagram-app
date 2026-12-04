@@ -2,6 +2,9 @@ import { Injectable, signal } from "@angular/core";
 import { LazyStore } from "@tauri-apps/plugin-store";
 
 export type ThemeChoice = "system" | "light" | "dark";
+export type LayoutDirectionChoice = "right" | "down";
+/** Exported images: always light, or the colours the app shows. */
+export type ExportThemeChoice = "light" | "current";
 
 export interface Settings {
   theme: ThemeChoice;
@@ -16,6 +19,11 @@ export interface Settings {
   checkUpdates: boolean;
   /** Show a database's views and materialized views, and what they read from. */
   readViews: boolean;
+  /** Auto-arrange: referenced tables to the left of, or above, the tables referencing them. */
+  layoutDirection: LayoutDirectionChoice;
+  /** Dropped tables land on a 24 px grid. */
+  snapToGrid: boolean;
+  exportTheme: ExportThemeChoice;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,6 +35,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoReloadFiles: true,
   checkUpdates: true,
   readViews: true,
+  layoutDirection: "right",
+  snapToGrid: false,
+  exportTheme: "light",
 };
 
 const clamp = (v: unknown, min: number, max: number, fallback: number) => {
@@ -48,6 +59,9 @@ export function normalizeSettings(raw: unknown): Settings {
     autoReloadFiles: bool(r.autoReloadFiles, d.autoReloadFiles),
     checkUpdates: bool(r.checkUpdates, d.checkUpdates),
     readViews: bool(r.readViews, d.readViews),
+    layoutDirection: r.layoutDirection === "down" ? "down" : "right",
+    snapToGrid: bool(r.snapToGrid, d.snapToGrid),
+    exportTheme: r.exportTheme === "current" ? "current" : "light",
   };
 }
 

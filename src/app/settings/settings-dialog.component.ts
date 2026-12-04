@@ -35,6 +35,32 @@ import { claudeCodeCommand, mcpJsonConfig } from "./mcp-setup";
       </fieldset>
 
       <fieldset>
+        <legend>Diagram</legend>
+        <div class="row">
+          <span class="label">Auto-arrange <em>where referenced tables go</em></span>
+          <div class="seg" role="radiogroup" aria-label="Auto-arrange direction">
+            <button type="button" role="radio" [attr.aria-checked]="s().layoutDirection === 'right'" [class.on]="s().layoutDirection === 'right'"
+              (click)="set({ layoutDirection: 'right' })">Left to right</button>
+            <button type="button" role="radio" [attr.aria-checked]="s().layoutDirection === 'down'" [class.on]="s().layoutDirection === 'down'"
+              (click)="set({ layoutDirection: 'down' })">Top to bottom</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="label">Exported images</span>
+          <div class="seg" role="radiogroup" aria-label="Exported images">
+            <button type="button" role="radio" [attr.aria-checked]="s().exportTheme === 'light'" [class.on]="s().exportTheme === 'light'"
+              (click)="set({ exportTheme: 'light' })">Light</button>
+            <button type="button" role="radio" [attr.aria-checked]="s().exportTheme === 'current'" [class.on]="s().exportTheme === 'current'"
+              (click)="set({ exportTheme: 'current' })">As shown</button>
+          </div>
+        </div>
+        <label class="check">
+          <input type="checkbox" [checked]="s().snapToGrid" (change)="setBool('snapToGrid', $event)" />
+          <span>Snap tables to a grid when moving them</span>
+        </label>
+      </fieldset>
+
+      <fieldset>
         <legend>Data</legend>
         <label class="row">
           <span class="label">Query time limit <em>seconds, for browsing, profiles and the query builder</em></span>
@@ -180,7 +206,7 @@ export class SettingsDialogComponent implements OnInit {
     this.set({ [key]: Number((e.target as HTMLInputElement).value) });
   }
 
-  protected setBool(key: "restoreSession" | "autoReloadFiles" | "checkUpdates" | "readViews", e: Event): void {
+  protected setBool(key: "restoreSession" | "autoReloadFiles" | "checkUpdates" | "readViews" | "snapToGrid", e: Event): void {
     this.set({ [key]: (e.target as HTMLInputElement).checked });
   }
 }

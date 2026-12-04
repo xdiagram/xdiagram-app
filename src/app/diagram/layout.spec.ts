@@ -1,5 +1,5 @@
 import { GROUP_LABEL_H, GROUP_PAD, boundsOf, tableSize } from "./geometry";
-import { layoutModules } from "./layout";
+import { layoutModules, layoutTables, setLayoutDirection } from "./layout";
 import { EMPTY_VIEW, type VRef, type VTable, type ViewModel } from "./view-model";
 
 const table = (name: string): VTable => ({
@@ -62,5 +62,26 @@ describe("layoutModules", () => {
 
   it("gives the same positions every time", async () => {
     expect(await layoutModules(view, plan)).toEqual(await layoutModules(view, plan));
+  });
+});
+
+describe("layoutTables", () => {
+  const view: ViewModel = {
+    ...EMPTY_VIEW,
+    tables: ["users", "orders", "active_users"].map(table),
+    refs: [ref("orders", "users")],
+    deps: [{ id: "u->a", from: "public.users", to: "public.active_users" }],
+  };
+  afterEach(() => setLayoutDirection("right"));
+
+  it("puts referenced tables and a view's base first, left to right or top to bottom", async () => {
+    const right = await layoutTables(view, {});
+    expect(right["public.users"].x).toBeLessThan(right["public.orders"].x);
+    expect(right["public.users"].x).toBeLessThan(right["public.active_users"].x);
+
+    setLayoutDirection("down");
+    const down = await layoutTables(view, {});
+    expect(down["public.users"].y).toBeLessThan(down["public.orders"].y);
+    expect(down["public.users"].y).toBeLessThan(down["public.active_users"].y);
   });
 });

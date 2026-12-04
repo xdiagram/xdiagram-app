@@ -56,6 +56,18 @@ async function runElk(graph: ElkNode): Promise<ElkNode> {
   return (await getMainThreadElk()).layout(graph);
 }
 
+/** Which way auto-arrange runs: referenced tables left of (or above) the tables referencing them. */
+export type LayoutDirection = "right" | "down";
+
+let direction: LayoutDirection = "right";
+
+/** Set from Settings; every later auto-arrange (both arrangements) uses it. */
+export function setLayoutDirection(d: LayoutDirection): void {
+  direction = d;
+}
+
+const elkOptions = (): Record<string, string> => ({ ...ELK_OPTIONS, "elk.direction": direction === "down" ? "DOWN" : "RIGHT" });
+
 const ELK_OPTIONS: Record<string, string> = {
   "elk.algorithm": "layered",
   "elk.direction": "RIGHT",
@@ -83,14 +95,14 @@ export async function layoutTables(view: ViewModel, saved: Record<string, Point>
   const missingIds = new Set(missing.map((t) => t.id));
   const graph: ElkNode = {
     id: "root",
-    layoutOptions: ELK_OPTIONS,
+    layoutOptions: elkOptions(),
     children: missing.map((t) => {
       const s = tableSize(t);
       return { id: t.id, width: s.w, height: s.h };
     }),
-    edges: view.refs
-      .filter((r) => r.from.table !== r.to.table && missingIds.has(r.from.table) && missingIds.has(r.to.table))
-      .map((r, i) => ({ id: `e${i}`, sources: [r.to.table], targets: [r.from.table] })),
+    edges: links(view)
+      .filter(([a, b]) => a !== b && missingIds.has(a) && missingIds.has(b))
+      .map(([source, target], i) => ({ id: `e${i}`, sources: [source], targets: [target] })),
   };
 
   let laidOut: ElkNode;
@@ -201,6 +213,11 @@ export async function layoutModules(view: ViewModel, plan: ModuleLayoutPlan): Pr
   return result;
 }
 
+/** What pulls tables together, as [before, after]: referenced → referencing, and a view's base → view. */
+function links(view: ViewModel): [string, string][] {
+  return [...view.refs.map((r): [string, string] => [r.to.table, r.from.table]), ...(view.deps ?? []).map((d): [string, string] => [d.from, d.to])];
+}
+
 /** One module laid out with ELK, moved to start at 0,0. */
 async function layoutBlock(
   view: ViewModel,
@@ -210,12 +227,12 @@ async function layoutBlock(
   const set = new Set(ids);
   const byId = new Map(view.tables.map((t) => [t.id, t]));
   const ends = [
-    ...view.refs.filter((r) => r.from.table !== r.to.table && set.has(r.from.table) && set.has(r.to.table)).map((r) => [r.to.table, r.from.table]),
+    ...links(view).filter(([a, b]) => a !== b && set.has(a) && set.has(b)),
     ...extra.filter((l) => l.a !== l.b && set.has(l.a) && set.has(l.b)).map((l) => [l.a, l.b]),
   ];
   const graph: ElkNode = {
     id: "root",
-    layoutOptions: ELK_OPTIONS,
+    layoutOptions: elkOptions(),
     children: ids.map((id) => {
       const s = tableSize(byId.get(id)!);
       return { id, width: s.w, height: s.h };

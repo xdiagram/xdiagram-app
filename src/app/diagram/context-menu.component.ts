@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject, input, output } from "@angular/core";
 
+import type { AlignMode, DistributeMode } from "./align";
 import { HEADER_COLORS } from "./canvas-edit";
 
 export interface CanvasMenuState {
@@ -34,7 +35,9 @@ export type CanvasMenuAction =
   | { kind: "copy" }
   | { kind: "sample" }
   | { kind: "newTable" }
-  | { kind: "fit" };
+  | { kind: "fit" }
+  | { kind: "align"; mode: AlignMode }
+  | { kind: "distribute"; mode: DistributeMode };
 
 @Component({
   selector: "app-canvas-menu",
@@ -60,6 +63,22 @@ export type CanvasMenuAction =
         <button type="button" role="menuitem" (click)="pick({ kind: 'query' })">Add to query</button>
       }
       <button type="button" role="menuitem" (click)="pick({ kind: 'copy' })">Copy names</button>
+      <div class="sep"></div>
+      <div class="icons" role="group" aria-label="Align">
+        <span>Align</span>
+        @for (a of aligns; track a.mode) {
+          <button type="button" role="menuitem" [title]="a.title" [attr.aria-label]="a.title" (click)="pick({ kind: 'align', mode: a.mode })">{{ a.icon }}</button>
+        }
+      </div>
+      @if (state().count > 2) {
+        <div class="icons" role="group" aria-label="Distribute">
+          <span>Spread</span>
+          <button type="button" role="menuitem" title="Distribute horizontally" aria-label="Distribute horizontally"
+            (click)="pick({ kind: 'distribute', mode: 'horizontal' })">⇹</button>
+          <button type="button" role="menuitem" title="Distribute vertically" aria-label="Distribute vertically"
+            (click)="pick({ kind: 'distribute', mode: 'vertical' })">⇳</button>
+        </div>
+      }
     } @else if (state().tableId) {
       <div class="title">{{ state().tableLabel }}</div>
       <button type="button" role="menuitem" (click)="pick({ kind: 'renameTable' })">Rename table…<kbd>dbl-click header</kbd></button>
@@ -107,6 +126,9 @@ export type CanvasMenuAction =
     .swatch.on { outline: 2px solid var(--accent); outline-offset: 1px; }
     .swatch.none { background: var(--panel-2); color: var(--text-muted); font-size: 12px; line-height: 1; }
     .sep { height: 1px; background: var(--border); margin: 4px 2px; }
+    .icons { display: flex; align-items: center; gap: 2px; padding: 2px 6px 2px 10px; }
+    .icons span { flex: 1; font-size: 12.5px; color: var(--text-muted); }
+    .icons button[role="menuitem"] { width: 26px; height: 24px; padding: 0; justify-content: center; font-size: 14px; }
   `,
 })
 export class CanvasMenuComponent {
@@ -114,6 +136,14 @@ export class CanvasMenuComponent {
   readonly action = output<CanvasMenuAction>();
   readonly closed = output<void>();
   protected readonly colors = HEADER_COLORS;
+  protected readonly aligns: { mode: AlignMode; icon: string; title: string }[] = [
+    { mode: "left", icon: "⇤", title: "Align left edges" },
+    { mode: "centerX", icon: "↔", title: "Align centres (vertical line)" },
+    { mode: "right", icon: "⇥", title: "Align right edges" },
+    { mode: "top", icon: "⤒", title: "Align top edges" },
+    { mode: "centerY", icon: "↕", title: "Align middles (horizontal line)" },
+    { mode: "bottom", icon: "⤓", title: "Align bottom edges" },
+  ];
   private readonly el = inject(ElementRef<HTMLElement>);
 
   constructor() {

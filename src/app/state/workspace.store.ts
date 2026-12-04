@@ -8,7 +8,7 @@ import { DocumentParser } from "../core/document-parser";
 import { ConnectionInput, TauriApi, errorMessage } from "../core/tauri-api.service";
 import type { DetailLevel } from "../diagram/geometry";
 import { type SqlDialect, dialectLabel } from "../export/sql-ddl";
-import { layoutTables, prewarmLayout } from "../diagram/layout";
+import { layoutTables, prewarmLayout, setLayoutDirection } from "../diagram/layout";
 import { EMPTY_VIEW, type ViewModel } from "../diagram/view-model";
 import { timed, timedAsync } from "../core/perf";
 import { LayoutService, type Point, type Viewport } from "../persistence/layout.service";
@@ -233,6 +233,7 @@ export class WorkspaceStore {
   constructor() {
     // ELK loads in its worker while the app is idle, so the first diagram does not wait for it.
     setTimeout(prewarmLayout, 1500);
+    effect(() => setLayoutDirection(this.settings.settings().layoutDirection));
     // A database tab's DBML is kept for that database as it changes (debounced in the service).
     effect(() => {
       const source = this.source();
