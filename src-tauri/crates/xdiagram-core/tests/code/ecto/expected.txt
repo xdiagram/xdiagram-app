@@ -1,0 +1,47 @@
+model lib/shop/orders/order.ex Order -> public.orders (id=id, user=user_id, user_id=user_id, total=total, status=status)
+model lib/shop/orders/order_item.ex OrderItem -> public.order_items (order=order_id, order_id=order_id, sku=sku, quantity=qty)
+model lib/shop/accounts/user.ex User -> public.users (id=id, email=email, nick=nick, created_at=created_at)
+lib/shop/accounts/user.ex:1 public.users model ecto high
+lib/shop/accounts/user.ex:5 public.users model ecto high
+lib/shop/accounts/user.ex:5 public.users.id model ecto high
+lib/shop/accounts/user.ex:6 public.users.email model ecto high
+lib/shop/accounts/user.ex:7 public.users.nick model ecto high
+lib/shop/accounts/user.ex:8 public.users.created_at model ecto high
+lib/shop/accounts/user.ex:14 public.users.email write ecto medium
+lib/shop/accounts/user.ex:14 public.users.nick write ecto medium
+lib/shop/orders.ex:7 public.users read ecto medium
+lib/shop/orders.ex:7 public.users.email read ecto medium
+lib/shop/orders.ex:10 public.orders read ecto medium
+lib/shop/orders.ex:10 public.orders.status read ecto medium
+lib/shop/orders.ex:10 public.orders.total read ecto medium
+lib/shop/orders.ex:15 public.orders read ecto medium
+lib/shop/orders.ex:16 public.orders.user_id read ecto medium
+lib/shop/orders.ex:21 public.orders write ecto medium
+lib/shop/orders.ex:21 public.orders.id read ecto medium
+lib/shop/orders.ex:22 public.orders.status write ecto medium
+lib/shop/orders.ex:26 public.order_items write ecto medium
+lib/shop/orders.ex:26 public.order_items.sku write ecto medium
+lib/shop/orders.ex:26 public.order_items.qty write ecto medium
+lib/shop/orders.ex:30 public.order_items write sql high
+lib/shop/orders.ex:30 public.order_items.order_id read sql medium
+lib/shop/orders.ex:32 public.users read ecto high
+lib/shop/orders.ex:32 public.users.email read ecto high
+lib/shop/orders/order.ex:1 public.orders model ecto high
+lib/shop/orders/order.ex:4 public.orders model ecto high
+lib/shop/orders/order.ex:4 public.orders.id model ecto high
+lib/shop/orders/order.ex:5 public.orders.user_id model ecto high
+lib/shop/orders/order.ex:6 public.orders.total model ecto high
+lib/shop/orders/order.ex:7 public.orders.status model ecto high
+lib/shop/orders/order_item.ex:1 public.order_items model ecto high
+lib/shop/orders/order_item.ex:5 public.order_items model ecto high
+lib/shop/orders/order_item.ex:6 public.order_items.order_id model ecto high
+lib/shop/orders/order_item.ex:7 public.order_items.sku model ecto high
+lib/shop/orders/order_item.ex:8 public.order_items.qty model ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:5 public.orders migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:6 public.orders.user_id migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:7 public.orders.total migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:8 public.orders.status migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:11 public.orders migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:11 public.orders.status migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:13 public.users migration ecto high
+priv/repo/migrations/20240101000000_create_orders.exs:14 public.users.nick migration ecto high

@@ -9,6 +9,8 @@ pub enum Lang {
     CSharp,
     /// Java and Kotlin.
     Java,
+    Php,
+    Elixir,
     Sql,
     Prisma,
     Xml,
@@ -27,6 +29,8 @@ impl Lang {
             "py" => Lang::Python,
             "cs" => Lang::CSharp,
             "java" | "kt" | "kts" => Lang::Java,
+            "php" => Lang::Php,
+            "ex" | "exs" => Lang::Elixir,
             "sql" => Lang::Sql,
             "prisma" => Lang::Prisma,
             "xml" => Lang::Xml,
@@ -97,7 +101,7 @@ pub fn literals(text: &str, lang: Lang) -> Vec<Literal> {
     use Lang::*;
     let b = text.as_bytes();
     let n = b.len();
-    let slash_comments = matches!(lang, Js | CSharp | Java | Prisma);
+    let slash_comments = matches!(lang, Js | CSharp | Java | Prisma | Php);
     let mut out = Vec::new();
     let mut i = 0;
     while i < n {
@@ -110,9 +114,49 @@ pub fn literals(text: &str, lang: Lang) -> Vec<Literal> {
             i = find(b, i + 2, b"*/").map_or(n, |e| e + 2);
             continue;
         }
-        if lang == Python && c == b'#' {
+        // `#` comments; in PHP `#[…]` is an attribute.
+        if (lang == Python || lang == Elixir || (lang == Php && b.get(i + 1) != Some(&b'['))) && c == b'#' {
             i = line_end(b, i);
             continue;
+        }
+        if lang == Php && b[i..].starts_with(b"<<<") {
+            if let Some((start, end, next)) = heredoc(b, i + 3) {
+                out.push(Literal { start, end });
+                i = next;
+                continue;
+            }
+            i += 3;
+            continue;
+        }
+        if lang == Elixir {
+            // `?"` is the code of a character, not a string.
+            if c == b'?' && matches!(b.get(i + 1), Some(b'"' | b'\'' | b'#')) {
+                i += 2;
+                continue;
+            }
+            // Sigils: `~s(…)`, `~S|…|`; `~s"…"` is read as a string below.
+            if c == b'~' && b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+                let mut j = i + 1;
+                while j < n && b[j].is_ascii_alphabetic() {
+                    j += 1;
+                }
+                let close = match b.get(j) {
+                    Some(b'(') => b')',
+                    Some(b'[') => b']',
+                    Some(b'{') => b'}',
+                    Some(b'<') => b'>',
+                    Some(&d @ (b'/' | b'|')) => d,
+                    _ => {
+                        i = j;
+                        continue;
+                    }
+                };
+                let start = j + 1;
+                let end = b[start..].iter().position(|&x| x == close).map_or(n, |p| start + p);
+                out.push(Literal { start, end });
+                i = (end + 1).min(n);
+                continue;
+            }
         }
         let quote = c == b'"' || c == b'\'' || (c == b'`' && lang == Js);
         if !quote {
@@ -120,7 +164,7 @@ pub fn literals(text: &str, lang: Lang) -> Vec<Literal> {
             continue;
         }
         let triple_kind = match lang {
-            Python => c != b'`',
+            Python | Elixir => c != b'`',
             Java | CSharp => c == b'"',
             _ => false,
         };
@@ -132,7 +176,8 @@ pub fn literals(text: &str, lang: Lang) -> Vec<Literal> {
             continue;
         }
         let verbatim = lang == CSharp && c == b'"' && i > 0 && (b[i - 1] == b'@' || (b[i - 1] == b'$' && i > 1 && b[i - 2] == b'@'));
-        let multiline = c == b'`' || verbatim;
+        // PHP and Elixir strings may span lines.
+        let multiline = c == b'`' || verbatim || matches!(lang, Php | Elixir);
         let start = i + 1;
         let mut j = start;
         while j < n {
@@ -161,6 +206,43 @@ pub fn literals(text: &str, lang: Lang) -> Vec<Literal> {
         i = if end < n && b[end] == c { end + 1 } else { end };
     }
     out
+}
+
+/// A PHP heredoc or nowdoc whose identifier starts at `at` (after `<<<`): the content's
+/// (start, end) and where to go on, or None when it is not one.
+fn heredoc(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
+    let mut i = at;
+    while b.get(i) == Some(&b' ') {
+        i += 1;
+    }
+    let quoted = matches!(b.get(i), Some(b'\'' | b'"'));
+    if quoted {
+        i += 1;
+    }
+    let id_start = i;
+    while b.get(i).is_some_and(|x| x.is_ascii_alphanumeric() || *x == b'_') {
+        i += 1;
+    }
+    let id = &b[id_start..i];
+    if id.is_empty() {
+        return None;
+    }
+    if quoted {
+        i += 1;
+    }
+    let start = line_end(b, i) + 1;
+    let mut line = start;
+    while line < b.len() {
+        let mut k = line;
+        while k < b.len() && (b[k] == b' ' || b[k] == b'\t') {
+            k += 1;
+        }
+        if b[k..].starts_with(id) && !b.get(k + id.len()).is_some_and(|x| x.is_ascii_alphanumeric() || *x == b'_') {
+            return Some((start.min(b.len()), line.saturating_sub(1).max(start).min(b.len()), k + id.len()));
+        }
+        line = line_end(b, line) + 1;
+    }
+    Some((start.min(b.len()), b.len(), b.len()))
 }
 
 /// XML with its tags blanked out (same offsets, line breaks kept), so the SQL between them can be
@@ -208,6 +290,14 @@ mod tests {
         assert_eq!(lits("q = \"\"\"\nSELECT 1\n\"\"\"  # 'comment'\nr = f'x'", Lang::Python), ["\nSELECT 1\n", "x"]);
         assert_eq!(lits("var s = @\"SELECT \"\"a\"\"\nFROM t\"; var c = \"x\\\"y\";", Lang::CSharp), ["SELECT \"\"a\"\"\nFROM t", "x\\\"y"]);
         assert_eq!(lits("String q = \"\"\"\n  SELECT 1\"\"\";", Lang::Java), ["\n  SELECT 1"]);
+        assert_eq!(
+            lits("#[ORM\\Table(name: 'users')]\n# 'no'\n$q = <<<SQL\n  SELECT 1\n  FROM t\n  SQL;\n$r = \"a\nb\"; $n = <<<'X'\nraw\nX;", Lang::Php),
+            ["users", "  SELECT 1\n  FROM t", "a\nb", "raw"]
+        );
+        assert_eq!(
+            lits("# 'no'\nq = \"\"\"\nSELECT 1\n\"\"\"\nc = ?\"\ns = ~s(FROM t) <> ~S|x| <> 'y'", Lang::Elixir),
+            ["\nSELECT 1\n", "FROM t", "x", "y"]
+        );
         // A stray quote stops at the end of its line.
         assert_eq!(lits("it's\nx = \"y\"", Lang::Js), ["s", "y"]);
     }

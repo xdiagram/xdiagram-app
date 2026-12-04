@@ -409,11 +409,13 @@ code → Choose…**, or from the Code tab). xdiagram then finds which files use
 
 - **SQL in strings and `.sql` files**: `FROM`/`JOIN` read, `INSERT`/`UPDATE`/`DELETE`/`MERGE` write,
   with columns from `table.column`, aliases, `INSERT` column lists and `SET`. Migration files
-  (Flyway, Prisma, Django, EF Core, Liquibase, Alembic…) count as migrations.
-- **ORM models and their use**: Prisma, TypeORM, Django, SQLAlchemy, EF Core and JPA/Hibernate
-  (models and the tables and columns they map, with `@map`, `db_table`, `ToTable`, `@Column(name)`…;
-  then `prisma.user.update`, `User.objects.filter`, `session.query(User)`, `ctx.Users.Add`,
-  repositories…, read or write by method name).
+  (Flyway, Prisma, Django, EF Core, Liquibase, Alembic, Ecto…) count as migrations.
+- **ORM models and their use**: Prisma, TypeORM, Django, SQLAlchemy, EF Core, JPA/Hibernate,
+  Doctrine and Ecto (models and the tables and columns they map, with `@map`, `db_table`,
+  `ToTable`, `@Column(name)`, `#[ORM\Table(name: …)]`, `schema "users"`…; then
+  `prisma.user.update`, `User.objects.filter`, `session.query(User)`, `ctx.Users.Add`,
+  `$repo->findBy([…])`, `Repo.get_by(User, …)`, `from u in User`, repositories…, read or write by
+  method name). DQL is read as SQL, with entity names standing for their tables.
 - **A table's name alone in a string**: a weak match, hidden unless asked for, and only for names
   that are not common words.
 

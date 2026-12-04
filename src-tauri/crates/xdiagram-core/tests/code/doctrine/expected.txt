@@ -1,0 +1,34 @@
+model src/Entity/Order.php Order -> public.orders (id=id, user=user_id, total=total, status=status)
+model src/Entity/OrderItem.php OrderItem -> public.order_items (order=order_id, sku=sku, qty=qty)
+model src/Entity/User.php User -> public.users (id=id, email=email, nickname=nick, createdAt=created_at)
+src/entity/order.php:9 public.orders model doctrine high
+src/entity/order.php:11 public.orders model doctrine high
+src/entity/order.php:14 public.orders.id model doctrine high
+src/entity/order.php:17 public.orders.user_id model doctrine high
+src/entity/order.php:20 public.orders.total model doctrine high
+src/entity/order.php:23 public.orders.status model doctrine high
+src/entity/orderitem.php:8 public.order_items model doctrine high
+src/entity/orderitem.php:12 public.order_items.order_id model doctrine high
+src/entity/orderitem.php:15 public.order_items.sku model doctrine high
+src/entity/orderitem.php:18 public.order_items.qty model doctrine high
+src/entity/user.php:9 public.users model doctrine high
+src/entity/user.php:10 public.users model doctrine high
+src/entity/user.php:15 public.users.id model doctrine high
+src/entity/user.php:18 public.users.email model doctrine high
+src/entity/user.php:21 public.users.nick model doctrine high
+src/entity/user.php:24 public.users.created_at model doctrine high
+src/repository/userrepository.php:8 public.users reference doctrine medium
+src/repository/userrepository.php:18 public.users read sql high
+src/repository/userrepository.php:18 public.users.nick read sql high
+src/repository/userrepository.php:18 public.users.created_at read sql high
+src/service/checkout.php:17 public.users read doctrine medium
+src/service/checkout.php:17 public.users.email read doctrine medium
+src/service/checkout.php:19 public.orders.total write doctrine medium
+src/service/checkout.php:20 public.orders.status write doctrine medium
+src/service/checkout.php:21 public.orders write doctrine medium
+src/service/checkout.php:28 public.orders read doctrine medium
+src/service/checkout.php:28 public.orders.status read doctrine medium
+src/service/checkout.php:28 public.orders.total read doctrine medium
+src/service/checkout.php:33 public.orders write doctrine medium
+src/service/checkout.php:35 public.order_items write sql high
+src/service/checkout.php:36 public.order_items.order_id read sql medium

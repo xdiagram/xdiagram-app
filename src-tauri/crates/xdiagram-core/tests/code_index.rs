@@ -162,7 +162,7 @@ fn orm_adapters_match_their_fixtures() {
     ]);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/code");
     let mut failed = Vec::new();
-    for framework in ["prisma", "typeorm", "django", "sqlalchemy", "efcore", "jpa"] {
+    for framework in ["prisma", "typeorm", "django", "sqlalchemy", "efcore", "jpa", "doctrine", "ecto"] {
         let dir = root.join(framework);
         let index = index_code(&dir, &schema, None, "k", &|| false).unwrap();
         let mut got: Vec<String> = index.models.iter().map(|m| format!("model {} {} -> {} ({})", m.file, m.class, m.table, m.fields.iter().map(|f| format!("{}={}", f.field, f.column)).collect::<Vec<_>>().join(", "))).collect();

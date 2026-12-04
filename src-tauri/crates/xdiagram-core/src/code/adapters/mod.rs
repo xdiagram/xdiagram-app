@@ -6,6 +6,8 @@
 //! queries or changes those models.
 
 mod django;
+mod doctrine;
+mod ecto;
 mod efcore;
 mod jpa;
 mod prisma;
@@ -165,13 +167,15 @@ pub fn models(rel: &str, text: &str, lang: Lang) -> Vec<RawModel> {
         }
         Lang::CSharp => efcore::models(text),
         Lang::Java => jpa::models(text),
+        Lang::Php => doctrine::models(text),
+        Lang::Elixir => ecto::models(text),
         Lang::Sql | Lang::Xml => Vec::new(),
     }
 }
 
 /// Usages of models in a file: their declarations and mappings, and the code that reads or
 /// writes them.
-pub fn uses(rel: &str, text: &str, lang: Lang, lines: &Lines, models: &ModelIndex, _names: &SchemaNames) -> Vec<CodeUsage> {
+pub fn uses(rel: &str, text: &str, lang: Lang, lines: &Lines, models: &ModelIndex, names: &SchemaNames) -> Vec<CodeUsage> {
     let mut out = Out { rel, text, lines, list: Vec::new() };
     for m in models.mentions.get(rel).into_iter().flatten() {
         let model = &models.models[m.model];
@@ -203,6 +207,8 @@ pub fn uses(rel: &str, text: &str, lang: Lang, lines: &Lines, models: &ModelInde
         }
         Lang::CSharp if models.has(Via::Efcore) => efcore::uses(&mut out, models),
         Lang::Java if models.has(Via::Jpa) => jpa::uses(&mut out, models),
+        Lang::Php if models.has(Via::Doctrine) => doctrine::uses(&mut out, models),
+        Lang::Elixir => ecto::uses(&mut out, models, names),
         _ => {}
     }
     out.list
@@ -520,8 +526,8 @@ fn string_args(args: &str, base: usize) -> Vec<(usize, &str)> {
     out
 }
 
-/// A chain of calls after `start`: `.filter(…).exclude(…).update(…)`, each as (method, offset
-/// of its arguments, arguments).
+/// A chain of calls after `start`: `.filter(…).exclude(…).update(…)` (or PHP's `->`), each as
+/// (method, offset of its arguments, arguments).
 fn call_chain(text: &str, start: usize) -> Vec<(&str, usize, &str)> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -530,10 +536,13 @@ fn call_chain(text: &str, start: usize) -> Vec<(&str, usize, &str)> {
         while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'\\') {
             i += 1;
         }
-        if b.get(i) != Some(&b'.') {
+        if b.get(i) == Some(&b'.') {
+            i += 1;
+        } else if b[i..].starts_with(b"->") {
+            i += 2;
+        } else {
             break;
         }
-        i += 1;
         while i < b.len() && b[i].is_ascii_whitespace() {
             i += 1;
         }

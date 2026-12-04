@@ -21,8 +21,10 @@ mod walk;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 pub use adapters::FieldMap;
@@ -57,6 +59,8 @@ pub enum Via {
     Sqlalchemy,
     Efcore,
     Jpa,
+    Doctrine,
+    Ecto,
     /// A string equal to the table's name.
     Name,
 }
@@ -252,6 +256,9 @@ fn scan_file(rel: &str, text: &str, lang: Lang, names: &SchemaNames, models: &Mo
         _ => {
             for lit in literals(text, lang) {
                 let content = &text[lit.start..lit.end];
+                // DQL names entities with their namespace: `App\Entity\User` reads as `User`.
+                let unqualified = (lang == Lang::Php && content.contains('\\')).then(|| unqualify(content));
+                let content = unqualified.as_deref().unwrap_or(content);
                 if sql::looks_like_sql(content) {
                     sql_at(lit.start, content, &mut push);
                 } else if let Some((table, confidence)) = names::literal_table(content, names) {
@@ -269,6 +276,12 @@ fn scan_file(rel: &str, text: &str, lang: Lang, names: &SchemaNames, models: &Mo
         u
     }));
     dedup(out)
+}
+
+/// `App\Entity\User` → `           User` (same length, so offsets hold).
+fn unqualify(text: &str) -> String {
+    static NAMESPACED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\w+\\+)+").unwrap());
+    NAMESPACED.replace_all(text, |c: &regex::Captures| " ".repeat(c[0].len())).into_owned()
 }
 
 /// One usage per line, table, column and kind: the surest one. A table's name on a line that

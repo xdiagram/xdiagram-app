@@ -202,7 +202,7 @@ impl XdiagramServer {
             "tables": tables,
             "busiestFiles": hubs,
             "notInCode": unreferenced,
-            "note": "Found by reading SQL in strings and .sql files and ORM models (Prisma, TypeORM, Django, SQLAlchemy, EF Core, JPA); code that builds names at run time is not seen. Paths are relative to the folder.",
+            "note": "Found by reading SQL in strings and .sql files and ORM models (Prisma, TypeORM, Django, SQLAlchemy, EF Core, JPA, Doctrine, Ecto); code that builds names at run time is not seen. Paths are relative to the folder.",
         });
         if reply.to_string().len() > MAX_REPLY_LEN {
             reply["tables"] = json!(per_table.iter().map(|(t, (w, r, _))| json!({ "table": t, "writers": w.len(), "readers": r.len() })).collect::<Vec<_>>());

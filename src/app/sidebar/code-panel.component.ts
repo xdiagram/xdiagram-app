@@ -35,7 +35,7 @@ const PER_FILE = 25;
     } @else if (!code.folder()) {
       <div class="empty">
         <p>Link the folder with this database's code (a local clone of the repository) to see which files read and write each table and column.</p>
-        <p class="muted">The folder is only read, on this computer. TypeScript, Python, C#, Java and Kotlin are understood: SQL in strings and .sql files, and Prisma, TypeORM, Django, SQLAlchemy, EF Core and JPA models.</p>
+        <p class="muted">The folder is only read, on this computer. TypeScript, Python, C#, Java, Kotlin, PHP and Elixir are understood: SQL in strings and .sql files, and Prisma, TypeORM, Django, SQLAlchemy, EF Core, JPA, Doctrine and Ecto models.</p>
         <button type="button" class="primary" (click)="link()">Link a code folder…</button>
       </div>
     } @else if (view() === "flows") {

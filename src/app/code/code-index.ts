@@ -4,7 +4,7 @@
  */
 
 export type UsageKind = "read" | "write" | "model" | "migration" | "reference";
-export type UsageVia = "sql" | "prisma" | "typeorm" | "django" | "sqlalchemy" | "efcore" | "jpa" | "name";
+export type UsageVia = "sql" | "prisma" | "typeorm" | "django" | "sqlalchemy" | "efcore" | "jpa" | "doctrine" | "ecto" | "name";
 export type Confidence = "low" | "medium" | "high";
 
 /** A place in the code that uses a table, or one of its columns. */
@@ -67,6 +67,8 @@ export const VIA_LABEL: Record<UsageVia, string> = {
   sqlalchemy: "SQLAlchemy",
   efcore: "EF Core",
   jpa: "JPA",
+  doctrine: "Doctrine",
+  ecto: "Ecto",
   name: "name",
 };
 
