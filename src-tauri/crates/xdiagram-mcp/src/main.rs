@@ -8,6 +8,7 @@
 //! `XDIAGRAM_DATA_DIR` point elsewhere (tests).
 
 mod access;
+mod code_tools;
 mod data_tools;
 mod mask;
 mod path_tools;

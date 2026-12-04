@@ -380,3 +380,55 @@ fn finds_join_paths_and_refuses_xray_off_postgres() {
     assert!(c.err("xray_report", json!({ "connection": "Full" })).contains("not a PostgreSQL connection"));
     assert!(c.err("check_relation", json!({ "connection": "SchemaOnly", "child_table": "users", "child_columns": ["id"], "parent_table": "users", "parent_columns": ["id"] })).contains("schema only"));
 }
+
+#[test]
+fn maps_the_linked_code_to_tables() {
+    let base = std::env::temp_dir().join(format!("xd-mcp-linked-{}", std::process::id()));
+    let code = base.join("shop");
+    let stray = base.join("stray");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(code.join("src")).unwrap();
+    std::fs::create_dir_all(&stray).unwrap();
+    std::fs::write(
+        code.join("src/users.ts"),
+        "export const rename = (db, id, n) => db.run(`UPDATE users SET full_name = ? WHERE id = ?`, n, id);\n\
+         export const byEmail = (db, e) => db.get(`SELECT u.id, u.role FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.email = ?`, e);\n",
+    )
+    .unwrap();
+    std::fs::write(code.join("src/orgs.ts"), "export const all = (db) => db.all(\"SELECT id FROM organizations\");\n").unwrap();
+    let (c1, c2) = (code.to_string_lossy().to_string(), stray.to_string_lossy().to_string());
+    let fx = Fixture::new("code", |db| {
+        let mut linked = sqlite("c", "Linked", db, json!({ "enabled": true, "data": "schema" }));
+        linked["codePath"] = json!(c1);
+        let mut stray = sqlite("x", "Stray", db, json!({ "enabled": true }));
+        stray["codePath"] = json!(c2);
+        json!([linked, stray, sqlite("n", "Unlinked", db, json!({ "enabled": true }))])
+    });
+    // Only the folder chosen in the app may be read.
+    xdiagram_core::code::folders::allow(&fx.dir, &code).unwrap();
+    let mut c = fx.client();
+
+    let map = c.ok_json("get_code_map", json!({ "connection": "Linked" }));
+    let users = map["tables"].as_array().unwrap().iter().find(|t| t["table"] == "users").unwrap_or_else(|| panic!("{map}"));
+    assert_eq!(users["writtenIn"], json!(["src/users.ts"]), "{map}");
+    assert_eq!(map["busiestFiles"][0]["file"], "src/users.ts", "{map}");
+    assert!(map["notInCode"].as_array().unwrap().iter().any(|t| t == "project_members"), "{map}");
+    assert!(!map["notInCode"].as_array().unwrap().iter().any(|t| t == "organizations"), "{map}");
+
+    let uses = c.ok_json("find_code_usages", json!({ "connection": "Linked", "table": "users", "column": "full_name" }));
+    assert_eq!(uses["table"], "users.full_name");
+    assert_eq!(uses["byFile"][0]["uses"][0]["kind"], "write", "{uses}");
+    assert_eq!(uses["byFile"][0]["uses"][0]["line"], 1);
+    let all = c.ok_json("find_code_usages", json!({ "connection": "Linked", "table": "USERS" }));
+    assert!(all["uses"]["read"].as_u64().unwrap() >= 2 && all["uses"]["write"].as_u64().unwrap() >= 1, "{all}");
+    let none = c.ok_json("find_code_usages", json!({ "connection": "Linked", "table": "project_members" }));
+    assert_eq!(none["files"], json!([]));
+
+    assert!(c.err("find_code_usages", json!({ "connection": "Linked", "table": "nope" })).contains("not a table"));
+    assert!(c.err("find_code_usages", json!({ "connection": "Linked", "table": "users", "column": "nope" })).contains("no column"));
+    assert!(c.err("get_code_map", json!({ "connection": "Unlinked" })).contains("No code folder is linked"));
+    let stray = c.err("get_code_map", json!({ "connection": "Stray" }));
+    assert!(!stray.contains("src/"), "{stray}");
+    drop(c);
+    let _ = std::fs::remove_dir_all(&base);
+}

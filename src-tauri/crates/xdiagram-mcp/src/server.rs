@@ -48,7 +48,11 @@ access (schema: no rows at all; masked: rows with values that look like personal
 
 Typical flow: list_tables to see what exists, get_schema_dbml with the tables you care about (DBML: tables, \
 columns, keys, relationships), describe_table for one table's columns and keys, then browse_rows / count_rows \
-with a filter. find_join_paths tells how two tables connect, and run_join_query reads across them.";
+with a filter. find_join_paths tells how two tables connect, and run_join_query reads across them.
+
+When the user linked the database's code folder in xdiagram, get_code_map shows which files read and write each \
+table (and the ORM models), and find_code_usages the places that use one table or column: use them to find where \
+an action's logic lives, then read those files with your own tools.";
 
 #[derive(Clone)]
 pub struct XdiagramServer {
@@ -100,7 +104,7 @@ impl XdiagramServer {
             access: Arc::new(access),
             cache: Arc::new(SchemaCache::default()),
             xray: Arc::new(XrayCache::default()),
-            tool_router: Self::tool_router() + Self::schema_router() + Self::data_router() + Self::path_router(),
+            tool_router: Self::tool_router() + Self::schema_router() + Self::data_router() + Self::path_router() + Self::code_router(),
         }
     }
 
