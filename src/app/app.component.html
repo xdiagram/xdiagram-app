@@ -93,6 +93,7 @@
         }
         <div class="menu-sep"></div>
         <button type="button" role="menuitem" (click)="openSampleData()">Sample data (SQL)…</button>
+        <button type="button" role="menuitem" (click)="openCompare()">Migration SQL (compare schemas)…</button>
       </div>
     }
   </div>
@@ -265,6 +266,10 @@
 @if (schemaDetailsOpen() && store.schemaChanges(); as report) {
   <app-schema-changes-dialog [report]="report" (closed)="schemaDetailsOpen.set(false)"
     (table)="schemaDetailsOpen.set(false); goTo($event)" />
+}
+
+@if (compareOpen()) {
+  <app-compare-dialog (closed)="compareOpen.set(false)" />
 }
 
 @if (connectOpen()) {

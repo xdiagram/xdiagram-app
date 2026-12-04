@@ -18,6 +18,7 @@ import { SampleDataDialogComponent } from "./sample/sample-data-dialog.component
 import { SettingsDialogComponent } from "./settings/settings-dialog.component";
 import { AboutDialogComponent } from "./about/about-dialog.component";
 import { SchemaChangesDialogComponent } from "./changes/schema-changes-dialog.component";
+import { CompareDialogComponent } from "./migrate/compare-dialog.component";
 import { summarizeChanges } from "./state/schema-diff";
 import type { SchemaReport } from "./state/workspace.store";
 import { UpdateService } from "./core/update.service";
@@ -86,6 +87,7 @@ function writePref(key: string, value: string): void {
     SettingsDialogComponent,
     AboutDialogComponent,
     SchemaChangesDialogComponent,
+    CompareDialogComponent,
     TabStripComponent,
     RowGraphComponent,
   ],
@@ -118,6 +120,8 @@ export class AppComponent {
   protected readonly aboutOpen = signal(false);
   /** The "Changes in <database>" dialog behind the schema-changes banner. */
   protected readonly schemaDetailsOpen = signal(false);
+  /** Compare two schemas and get the migration SQL between them. */
+  protected readonly compareOpen = signal(false);
   protected readonly updates = inject(UpdateService);
   /** Created at start so the chosen theme applies everywhere. */
   private readonly theme = inject(ThemeService);
@@ -178,6 +182,7 @@ export class AppComponent {
     cmd("doc-html", "Export documentation (HTML)", () => this.export("html"), "Export", has);
     cmd("doc-md", "Export documentation (Markdown)", () => this.export("md"), "Export", has);
     cmd("sample", "Generate sample data (SQL)…", () => this.openSampleData(), "Export", has);
+    cmd("compare", "Compare schemas / migration SQL…", () => this.openCompare(), "Export", this.store.dbml().trim().length > 0);
     for (const d of this.ddl.targets()) cmd("ddl-" + d.value, `Export SQL DDL (${d.label})`, () => this.exportDdl(d.value), "Export", has);
     for (const v of view.views) {
       items.push({ id: "view:" + v.name, kind: "view", label: v.name, detail: (v.tables?.length ?? view.tables.length) + " tables", run: () => this.store.applyView(v.name) });
@@ -392,6 +397,11 @@ export class AppComponent {
     this.store.sampleDataFor.set({ table: null });
   }
 
+  protected openCompare(): void {
+    this.exportOpen.set(false);
+    this.compareOpen.set(true);
+  }
+
   protected exportDdl(target: ExportDialect): void {
     this.exportOpen.set(false);
     void this.ddl.export(target);
@@ -430,6 +440,7 @@ export class AppComponent {
       this.aboutOpen() ||
       this.connectOpen() ||
       this.schemaDetailsOpen() ||
+      this.compareOpen() ||
       !!this.store.importRequest() ||
       !!this.store.sampleDataFor()
     );
