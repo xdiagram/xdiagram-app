@@ -83,7 +83,25 @@ fn finish(mut schema: DatabaseSchema) -> DatabaseSchema {
     let refs = std::mem::take(&mut schema.refs);
     schema.refs = introspect::prune_dangling_refs(refs, &schema.tables);
     sanitize_expressions(&mut schema);
+    qualify_foreign_types(&mut schema);
     schema
+}
+
+/// A column whose type is not an enum but lives in another schema (a composite type, or an
+/// extension's type such as PostGIS `geometry` installed in `extensions`) is written by
+/// `generateDbml` as `ext.ext.pair`, which DBML rejects ("Nested schema is not supported").
+/// Writing it as the plain type name `ext.pair` reads the same and parses.
+pub(crate) fn qualify_foreign_types(schema: &mut DatabaseSchema) {
+    let enums: std::collections::HashSet<(String, String)> =
+        schema.enums.iter().map(|e| (if e.schema_name.is_empty() { "public".to_string() } else { e.schema_name.clone() }, e.name.clone())).collect();
+    for field in schema.fields.values_mut().flatten() {
+        let Some(owner) = field.field_type.schema_name.clone() else { continue };
+        if owner.is_empty() || owner == "public" || enums.contains(&(owner.clone(), field.field_type.type_name.clone())) {
+            continue;
+        }
+        field.field_type.type_name = format!("{owner}.{}", field.field_type.type_name);
+        field.field_type.schema_name = None;
+    }
 }
 
 /// Schema JSON of a SQLite DDL script (`@dbml/core` has no SQLite importer).
@@ -536,6 +554,28 @@ pub fn require_postgres(input: &ConnectionInput) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::dbml_safe_expr;
+
+    #[test]
+    fn qualifies_non_enum_types_of_other_schemas() {
+        use crate::db::types::*;
+        let field = |name: &str, ty: &str, owner: Option<&str>| Field {
+            name: name.into(),
+            field_type: TypeInfo { type_name: ty.into(), schema_name: owner.map(str::to_string) },
+            dbdefault: None,
+            not_null: false,
+            increment: false,
+            note: NoteInfo::from_opt(None),
+        };
+        let mut s = DatabaseSchema::default();
+        s.enums.push(Enum { name: "mood".into(), schema_name: "ext".into(), values: vec![EnumValue { name: "a".into() }] });
+        s.fields.insert(
+            "public.t".into(),
+            vec![field("p", "pair", Some("ext")), field("m", "mood", Some("ext")), field("c", "citext", Some("public")), field("i", "int4", None)],
+        );
+        super::qualify_foreign_types(&mut s);
+        let got: Vec<_> = s.fields["public.t"].iter().map(|f| (f.field_type.type_name.as_str(), f.field_type.schema_name.as_deref())).collect();
+        assert_eq!(got, [("ext.pair", None), ("mood", Some("ext")), ("citext", Some("public")), ("int4", None)]);
+    }
 
     #[test]
     fn backtick_identifiers_become_dbml_safe() {
