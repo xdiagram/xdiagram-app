@@ -1,6 +1,7 @@
 import { displayTable } from "../diagram/view-model";
 import type { DocColumn, DocModel, DocRelation, DocTable } from "../export/doc-model";
 import { sqlComment } from "../export/sql-comment";
+import { quoteIdent } from "../export/sql-quote";
 import { type PortableType, type SqlDialect, classifyType } from "../export/type-map";
 
 /**
@@ -477,12 +478,6 @@ export function planSampleData(model: DocModel, opts: SampleOptions): SamplePlan
 }
 
 // ------------------------------------------------------------------ SQL
-
-function quoteIdent(name: string, d: SampleDialect): string {
-  if (d === "mysql") return `\`${name.replace(/`/g, "``")}\``;
-  if (d === "mssql") return `[${name.replace(/]/g, "]]")}]`;
-  return `"${name.replace(/"/g, '""')}"`;
-}
 
 function literal(v: Cell, d: SampleDialect): string {
   if (v === null || v === undefined) return "NULL";
