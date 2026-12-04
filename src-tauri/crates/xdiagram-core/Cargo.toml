@@ -28,3 +28,5 @@ rusqlite = { version = "0.42", features = ["bundled"] }
 # SSH tunnels; ring instead of the default aws-lc (no C toolchain / cmake needed).
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa", "flate2"] }
 schemars = { version = "1", optional = true }
+# Walking a linked code folder the way git sees it (.gitignore honoured).
+ignore = "0.4.35"

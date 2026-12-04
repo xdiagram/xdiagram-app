@@ -2,6 +2,7 @@
 //! dev examples) can use it: connections (TLS, SSH tunnels, keychain passwords), introspection,
 //! and the read-only queries of the data browser, profiler, query builder and X-ray.
 
+pub mod code;
 pub mod db;
 pub mod dbml;
 pub mod drafts;
