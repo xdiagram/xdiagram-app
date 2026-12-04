@@ -82,6 +82,8 @@
       <div class="menu" role="menu">
         <button type="button" role="menuitem" (click)="export('png')">PNG image</button>
         <button type="button" role="menuitem" (click)="export('svg')">SVG image</button>
+        <button type="button" role="menuitem" (click)="exportOpen.set(false); store.copyPng()">Copy as image</button>
+        <button type="button" role="menuitem" (click)="exportOpen.set(false); store.print()">Print / PDF…</button>
         <button type="button" role="menuitem" (click)="export('dbml')">DBML file <kbd>Ctrl+S</kbd></button>
         <div class="menu-sep"></div>
         <button type="button" role="menuitem" (click)="export('html')">Documentation (HTML)</button>

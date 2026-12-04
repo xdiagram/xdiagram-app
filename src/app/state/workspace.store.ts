@@ -924,6 +924,47 @@ export class WorkspaceStore {
     await this.saveExport(`${this.exportBaseName()}.png`, "PNG image", ["png"], url.slice(url.indexOf(",") + 1), true);
   }
 
+  /** The diagram as a PNG on the clipboard, to paste into a chat, document or slide. */
+  async copyPng(): Promise<void> {
+    const url = this.diagram?.exportPng();
+    if (!url) return this.flash("Nothing to copy yet");
+    try {
+      const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+      const { writeImage } = await import("@tauri-apps/plugin-clipboard-manager");
+      await writeImage(bytes);
+      this.flash("Diagram copied as an image");
+    } catch (err) {
+      this.flash(`Could not copy the image: ${errorMessage(err)}`);
+    }
+  }
+
+  /**
+   * Prints the diagram (as SVG, so it stays sharp) through the system print dialog, which also
+   * offers "Save as PDF". The page is laid out in a hidden frame.
+   */
+  async print(): Promise<void> {
+    const svg = this.diagram?.exportSvg();
+    if (!svg) return this.flash("Nothing to print yet");
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    document.body.appendChild(frame);
+    const remove = () => setTimeout(() => frame.remove(), 1000);
+    try {
+      const doc = frame.contentDocument!;
+      doc.open();
+      doc.write(printPage(this.exportBaseName(), svg));
+      doc.close();
+      await new Promise((r) => setTimeout(r, 50));
+      frame.contentWindow!.focus();
+      frame.contentWindow!.print();
+    } catch (err) {
+      this.flash(`Could not print: ${errorMessage(err)}. Export it as SVG or PNG instead.`);
+    } finally {
+      remove();
+    }
+  }
+
   async exportSvg(): Promise<void> {
     const svg = this.diagram?.exportSvg();
     if (!svg) return this.flash("Nothing to export yet");
@@ -1010,4 +1051,14 @@ function readEditorPref(): boolean {
   }
 }
 
-
+/** A page that prints the diagram scaled to the sheet, landscape when it is wider than tall. */
+export function printPage(title: string, svg: string): string {
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const size = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+  const landscape = size ? Number(size[1]) > Number(size[2]) : true;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+@page { size: ${landscape ? "landscape" : "portrait"}; margin: 10mm; }
+html, body { margin: 0; height: 100%; }
+svg { display: block; width: 100%; height: 100vh; }
+</style></head><body>${svg.replace(/^<svg ([^>]*?)width="[\d.]+" height="[\d.]+"\s*/, "<svg $1")}</body></html>`;
+}

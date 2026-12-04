@@ -178,6 +178,8 @@ export class AppComponent {
     cmd("modules-reject", "Reject the proposed modules", () => this.modules.reject(), "Modules", !!this.modules.proposal());
     cmd("png", "Export PNG image", () => this.export("png"), "Export", has);
     cmd("svg", "Export SVG image", () => this.export("svg"), "Export", has);
+    cmd("copy-png", "Copy diagram as image", () => void this.store.copyPng(), "Export", has);
+    cmd("print", "Print / save as PDF…", () => void this.store.print(), "Export", has);
     cmd("dbml", "Export DBML file", () => this.export("dbml"), "Ctrl+S", has);
     cmd("doc-html", "Export documentation (HTML)", () => this.export("html"), "Export", has);
     cmd("doc-md", "Export documentation (Markdown)", () => this.export("md"), "Export", has);
