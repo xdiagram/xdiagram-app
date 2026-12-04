@@ -39,6 +39,23 @@ export interface VTable {
   line: number | null;
   /** Offset just after the table block's closing brace (last successful parse). */
   endOffset: number | null;
+  /** A view or materialized view (`Metadata Table … { kind: 'view' }`); absent for a table. */
+  kind?: RelationKind;
+}
+
+export type RelationKind = "view" | "materialized_view";
+
+/** A view reads from a table or another view (`Dep: base -> view`). */
+export interface VDep {
+  id: string;
+  /** The table or view read. */
+  from: string;
+  /** The view reading it. */
+  to: string;
+}
+
+export function isView(t: Pick<VTable, "kind">): boolean {
+  return t.kind === "view" || t.kind === "materialized_view";
 }
 
 /** A `DiagramView` block from the DBML: a named subset of tables (`null` = all tables). */
@@ -72,6 +89,8 @@ export interface VRef {
   onDelete: string | null;
   onUpdate: string | null;
   discovered?: DiscoveredInfo;
+  /** A view's lineage (`Dep`), routed like a relationship between the two headers. */
+  lineage?: true;
 }
 
 /** Table id without the default-schema prefix, for compact display. */
@@ -117,6 +136,8 @@ export interface ViewModel {
   refs: VRef[];
   groups: VGroup[];
   views: VView[];
+  /** View lineage, deduplicated. */
+  deps?: VDep[];
 }
 
 export const EMPTY_VIEW: ViewModel = { tables: [], refs: [], groups: [], views: [] };
@@ -246,6 +267,7 @@ export function buildViewModel(db: Database): ViewModel {
           offset: tokenStart(f),
         })),
         primaryKey: pkColumns.length ? pkColumns : table.fields.filter((f) => f.pk).map((f) => f.name),
+        ...relationKind(table),
       });
     }
   }
@@ -257,5 +279,28 @@ export function buildViewModel(db: Database): ViewModel {
     tables: v.visibleEntities?.tables ? v.visibleEntities.tables.map((t) => `${t.schemaName || DEFAULT_SCHEMA}.${t.name}`) : null,
   }));
 
-  return { tables, refs, groups, views };
+  const deps: VDep[] = [];
+  const seen = new Set<string>();
+  for (const schema of db.schemas) {
+    type RawEdge = { upstreamTable?: Table | null; downstreamTable?: Table | null };
+    for (const dep of (schema as unknown as { deps?: { edges?: RawEdge[] }[] }).deps ?? []) {
+      for (const e of dep.edges ?? []) {
+        if (!e.upstreamTable || !e.downstreamTable) continue;
+        const from = tableId(e.upstreamTable);
+        const to = tableId(e.downstreamTable);
+        const id = `${from}->${to}`;
+        if (from === to || seen.has(id)) continue;
+        seen.add(id);
+        deps.push({ id, from, to });
+      }
+    }
+  }
+
+  return deps.length ? { tables, refs, groups, views, deps } : { tables, refs, groups, views };
+}
+
+/** `{ kind }` for a view or materialized view, `{}` for a table. */
+function relationKind(table: Table): { kind?: RelationKind } {
+  const kind = (table as unknown as { metadata?: { kind?: { value?: unknown } } }).metadata?.kind?.value;
+  return kind === "view" || kind === "materialized_view" ? { kind } : {};
 }

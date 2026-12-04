@@ -15,7 +15,7 @@ import {
   errorMessage,
 } from "../core/tauri-api.service";
 import { refLine, splitTableId } from "../diagram/canvas-edit";
-import { VEndpoint, VRef, refKey } from "../diagram/view-model";
+import { VEndpoint, VRef, isView, refKey } from "../diagram/view-model";
 import { WorkspaceStore } from "./workspace.store";
 
 const PULSE_MS = 700;
@@ -65,6 +65,8 @@ export class WorkloadStore {
       const fromTable = tables.get(from.table);
       const toTable = tables.get(to.table);
       if (!fromTable || !toTable || hidden.has(from.table) || hidden.has(to.table)) continue;
+      // A join through a view is not a missing foreign key: views hold no keys.
+      if (isView(fromTable) || isView(toTable)) continue;
       if (declared.has(refKey(from, to))) continue;
       const hasFields = (t: typeof fromTable, fields: string[]) => fields.every((f) => t.fields.some((x) => x.name === f));
       if (!hasFields(fromTable, from.fields) || !hasFields(toTable, to.fields)) continue;
@@ -108,8 +110,11 @@ export class WorkloadStore {
   /** Index suggestions grouped by kind, most impactful first (already sorted by the backend). */
   readonly indexAdvice = computed<IndexAdvice[]>(() => this.report()?.indexAdvice ?? []);
 
-  readonly idleTables = computed(() => (this.report()?.tables ?? []).filter((t) => t.neverUsed));
-  readonly seqScanHeavy = computed(() => (this.report()?.tables ?? []).filter((t) => t.seqScanHeavy));
+  /** Materialized views are in PostgreSQL's table statistics too; X-ray's table advice is not for them. */
+  private readonly viewIds = computed(() => new Set(this.workspace.view().tables.filter(isView).map((t) => t.id)));
+  private readonly reportTables = computed(() => (this.report()?.tables ?? []).filter((t) => !this.viewIds().has(`${t.schema}.${t.table}`)));
+  readonly idleTables = computed(() => this.reportTables().filter((t) => t.neverUsed));
+  readonly seqScanHeavy = computed(() => this.reportTables().filter((t) => t.seqScanHeavy));
 
   private unlisten: UnlistenFn[] = [];
   private pulseTimer: ReturnType<typeof setTimeout> | null = null;

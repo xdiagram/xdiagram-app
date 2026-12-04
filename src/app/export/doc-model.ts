@@ -1,7 +1,7 @@
 import type { Database } from "@dbml/core";
 
 import type { FkCardinality, FkUsage, TableFacts, WorkloadReport } from "../core/tauri-api.service";
-import { refKey, type ViewModel } from "../diagram/view-model";
+import { refKey, type RelationKind, type ViewModel } from "../diagram/view-model";
 
 /** Everything the documentation renderers need, independent of the DBML library's classes. */
 export interface DocColumn {
@@ -43,6 +43,8 @@ export interface DocTable {
   facts: TableFacts | null;
   /** How often each outgoing FK is joined in the recorded workload (X-ray). */
   fkUsage: { columns: string[]; target: string; calls: number }[];
+  /** A view or materialized view; absent for a table. */
+  kind?: RelationKind;
 }
 
 export interface DocEnum {
@@ -138,6 +140,7 @@ export function buildDocModel(
       schema: vt.schema,
       name: vt.name,
       label: vt.label,
+      ...(vt.kind ? { kind: vt.kind } : {}),
       note: vt.note,
       group: view.groups.find((g) => g.tables.includes(vt.id))?.name ?? null,
       columns,

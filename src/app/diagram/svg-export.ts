@@ -5,7 +5,11 @@ import {
   PAD_X,
   ROW_H,
   Scene,
+  LINEAGE_DASH,
+  VIEW_BORDER_DASH,
+  arrowSegments,
   edgeStrokeWidth,
+  kindTag,
   markerSegments,
   sceneBounds,
 } from "./geometry";
@@ -53,9 +57,14 @@ export function sceneToSvg(scene: Scene, p: DiagramPalette, title: string, optio
     const pts: string[] = [];
     for (let i = 0; i < e.points.length; i += 2) pts.push(`${n(e.points[i])},${n(e.points[i + 1])}`);
     const discovered = e.kind === "discovered";
+    const lineage = e.kind === "lineage";
     const stroke = discovered ? p.edgeDiscovered : p.edge;
-    out.push(`<g stroke="${stroke}" stroke-width="${n(edgeStrokeWidth(e))}" fill="none" stroke-linecap="round" stroke-linejoin="round">`);
-    out.push(`<polyline points="${pts.join(" ")}"${discovered ? ' stroke-dasharray="6 4"' : ""}/>`);
+    const dash = discovered ? "6 4" : lineage ? LINEAGE_DASH.join(" ") : null;
+    out.push(`<g stroke="${stroke}" stroke-width="${n(edgeStrokeWidth(e))}" fill="none" stroke-linecap="round" stroke-linejoin="round"${lineage ? ' opacity="0.75"' : ""}>`);
+    out.push(`<polyline points="${pts.join(" ")}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
+    if (lineage) {
+      for (const s of arrowSegments(e.to)) out.push(`<line x1="${n(s[0])}" y1="${n(s[1])}" x2="${n(s[2])}" y2="${n(s[3])}"/>`);
+    }
     if (e.directed) {
       for (const end of [e.from, e.to]) {
         for (const s of markerSegments(end)) {
@@ -69,14 +78,20 @@ export function sceneToSvg(scene: Scene, p: DiagramPalette, title: string, optio
   for (const box of scene.tables.values()) {
     const t = box.table;
     const header = t.headerColor ?? p.headerDefault;
+    const tag = kindTag(t);
     const r = 6;
     if (options.link) out.push(`<a href="${esc(options.link(t.id))}">`);
     out.push(
       `<g transform="translate(${n(box.x)},${n(box.y)})">`,
-      `<rect width="${box.w}" height="${box.h}" rx="${r}" fill="${p.tableBody}" stroke="${p.tableBorder}"/>`,
+      `<rect width="${box.w}" height="${box.h}" rx="${r}" fill="${p.tableBody}" stroke="${p.tableBorder}"${tag ? ` stroke-dasharray="${VIEW_BORDER_DASH.join(" ")}"` : ""}/>`,
       `<path d="M0 ${HEADER_H}V${r}Q0 0 ${r} 0H${box.w - r}Q${box.w} 0 ${box.w} ${r}V${HEADER_H}Z" fill="${esc(header)}"/>`,
       `<text x="${PAD_X}" y="${HEADER_H / 2}" font-size="13" font-weight="600" fill="${p.headerText}">${esc(t.label)}</text>`,
     );
+    if (tag) {
+      out.push(
+        `<text x="${box.w - PAD_X}" y="${HEADER_H / 2}" font-size="9" font-weight="700" letter-spacing="0.6" text-anchor="end" opacity="0.8" fill="${p.headerText}">${tag}</text>`,
+      );
+    }
     box.fields.forEach((f, i) => {
       const y = HEADER_H + i * ROW_H;
       const cy = y + ROW_H / 2;

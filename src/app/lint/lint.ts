@@ -235,7 +235,9 @@ export function lintSchema(model: DocModel, enabled: ReadonlySet<RuleId> = DEFAU
 
   for (const t of model.tables) {
     const keys = indexKeys(t);
-    if (on("no-primary-key") && !keys.some((k) => k.name === "primary key")) {
+    // A view has no keys of its own, and its `…_id` columns come from the tables it reads.
+    const view = !!t.kind;
+    if (on("no-primary-key") && !view && !keys.some((k) => k.name === "primary key")) {
       add({ rule: "no-primary-key", severity: "warning", table: t.id, column: null, message: `${displayTable(t.id)} has no primary key` });
     }
     if (on("duplicate-index") || on("redundant-index")) {
@@ -275,7 +277,7 @@ export function lintSchema(model: DocModel, enabled: ReadonlySet<RuleId> = DEFAU
       check(t.name, null);
       for (const c of t.columns) check(c.name, c.name);
     }
-    if (on("possible-missing-fk")) {
+    if (on("possible-missing-fk") && !view) {
       for (const c of t.columns) {
         const m = /^(.+?)(?:_id|Id|ID)$/.exec(c.name);
         if (!m || declaredFrom.has(`${t.id}.${c.name}`) || declaredTo.has(`${t.id}.${c.name}`)) continue;

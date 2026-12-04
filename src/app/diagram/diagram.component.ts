@@ -44,6 +44,11 @@ import {
   DetailLevel,
   edgeStrokeWidth,
   markerSegments,
+  arrowSegments,
+  kindTag,
+  KIND_GAP,
+  LINEAGE_DASH,
+  VIEW_BORDER_DASH,
   normalizeRect,
   routeAll,
   rowCenterY,
@@ -700,6 +705,7 @@ export class DiagramComponent implements DiagramHandle {
         v.rows?.visible(full);
         v.body.shadowEnabled(full);
         v.title.visible(full);
+        v.node.findOne(".kind")?.visible(full);
         v.rate.visible(full && !!v.rate.text());
         v.skeleton?.visible(level === "mid");
         v.label?.visible(level === "mid");
@@ -827,16 +833,22 @@ export class DiagramComponent implements DiagramHandle {
 
   private drawEdge(e: EdgeRoute, sig: string): EdgeView {
     const discovered = e.kind === "discovered";
+    const lineage = e.kind === "lineage";
     const stroke = discovered ? this.palette.edgeDiscovered : this.palette.edge;
     const strokeWidth = edgeStrokeWidth(e);
     const id = e.ref.id;
-    const node = new Konva.Group({ listening: discovered });
+    const node = new Konva.Group({ listening: discovered, opacity: lineage ? 0.75 : 1 });
     const strokes: Konva.Line[] = [
       new Konva.Line({
-        points: e.points, stroke, strokeWidth, lineJoin: "round", name: "stroke", perfectDrawEnabled: false,
-        dash: discovered ? [6, 4] : undefined, hitStrokeWidth: discovered ? 14 : 0,
+        points: e.points, stroke, strokeWidth, lineJoin: "round", lineCap: lineage ? "round" : undefined, name: "stroke", perfectDrawEnabled: false,
+        dash: discovered ? [6, 4] : lineage ? LINEAGE_DASH : undefined, hitStrokeWidth: discovered ? 14 : 0,
       }),
     ];
+    if (lineage) {
+      for (const seg of arrowSegments(e.to)) {
+        strokes.push(new Konva.Line({ points: seg, stroke, strokeWidth, lineCap: "round", name: "stroke", listening: false, perfectDrawEnabled: false }));
+      }
+    }
     if (e.directed) {
       for (const end of [e.from, e.to]) {
         for (const seg of markerSegments(end)) {
@@ -883,13 +895,23 @@ export class DiagramComponent implements DiagramHandle {
       shadowBlur: 0, shadowOpacity: 0.9, shadowForStrokeEnabled: false, listening: false, name: "glow", perfectDrawEnabled: false,
     });
     // The shadow is switched on with the rows (see updateVisibility).
+    const tag = kindTag(t);
     const body = new Konva.Rect({
-      width: box.w, height: box.h, fill: p.tableBody, cornerRadius: 6, stroke: p.tableBorder, strokeWidth: 1,
+      width: box.w, height: box.h, fill: p.tableBody, cornerRadius: 6, stroke: p.tableBorder, strokeWidth: tag ? 1.2 : 1,
+      dash: tag ? VIEW_BORDER_DASH : undefined,
       shadowColor: p.tableShadow, shadowBlur: 12, shadowOffsetY: 3, shadowForStrokeEnabled: false, shadowEnabled: false,
       name: "body", perfectDrawEnabled: false,
     });
+    const tagText = tag
+      ? new Konva.Text({
+          x: PAD_X, width: box.w - PAD_X * 2, height: HEADER_H, align: "right", verticalAlign: "middle", text: tag,
+          fontFamily: FONT_FAMILY, fontSize: 9, fontStyle: "700", letterSpacing: 0.6, fill: p.headerText, opacity: 0.8,
+          listening: false, name: "kind", visible: false,
+        })
+      : null;
+    const tagW = tagText ? tagText.getTextWidth() + KIND_GAP : 0;
     const title = new Konva.Text({
-      x: PAD_X, width: box.w - PAD_X * 2, height: HEADER_H, verticalAlign: "middle", text: t.label, wrap: "none", visible: false,
+      x: PAD_X, width: box.w - PAD_X * 2 - tagW, height: HEADER_H, verticalAlign: "middle", text: t.label, wrap: "none", visible: false,
       ellipsis: true, fontFamily: FONT_FAMILY, fontSize: 13, fontStyle: "600", fill: p.headerText, listening: false, name: "title",
     });
     const rate = new Konva.Text({
@@ -897,6 +919,7 @@ export class DiagramComponent implements DiagramHandle {
       text: "", fontFamily: MONO_FAMILY, fontSize: 10, fill: p.headerText, opacity: 0.92, listening: false, name: "rate",
     });
     node.add(glow, body, header, title, rate);
+    if (tagText) node.add(tagText);
 
     header.on("mouseenter", () => this.showTableTooltip(current()));
     header.on("mouseleave", () => this.tooltip.set(null));
@@ -2002,7 +2025,7 @@ const CULL_MARGIN = 200;
 /** Everything a table's node is drawn from, besides its position. */
 function tableSig(box: TableBox): string {
   const t = box.table;
-  let sig = `${box.w}|${box.h}|${t.label}|${t.headerColor ?? ""}`;
+  let sig = `${box.w}|${box.h}|${t.label}|${t.headerColor ?? ""}|${t.kind ?? ""}`;
   for (const f of box.fields) sig += `|${f.name}:${f.type}:${f.pk ? 1 : 0}${f.fk ? 1 : 0}`;
   return sig;
 }

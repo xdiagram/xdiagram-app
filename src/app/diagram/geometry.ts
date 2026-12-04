@@ -26,6 +26,17 @@ export const HEADER_FONT = `600 13px ${FONT_FAMILY}`;
 export const FIELD_FONT = `400 12.5px ${FONT_FAMILY}`;
 export const PK_FONT = `600 12.5px ${FONT_FAMILY}`;
 export const TYPE_FONT = `400 11.5px ${MONO_FAMILY}`;
+/** The "VIEW" / "MAT VIEW" tag at the right of a view's header. */
+export const KIND_FONT = `700 9px ${FONT_FAMILY}`;
+export const KIND_GAP = 8;
+/** Dotted line of a view's lineage, and the dashed border of a view. */
+export const LINEAGE_DASH = [2, 4];
+export const VIEW_BORDER_DASH = [5, 3];
+
+/** The tag a view's header carries, or null for a table. */
+export function kindTag(table: Pick<VTable, "kind">): string | null {
+  return table.kind === "view" ? "VIEW" : table.kind === "materialized_view" ? "MAT VIEW" : null;
+}
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 const widthCache = new Map<string, number>();
@@ -52,7 +63,8 @@ export interface Size {
 
 /** `headerOnly` draws just the table name; otherwise at least one (possibly empty) row. */
 export function tableSize(table: VTable, fields: VField[] = table.fields, headerOnly = false): Size {
-  let w = textWidth(table.label, HEADER_FONT) + PAD_X * 2;
+  const tag = kindTag(table);
+  let w = textWidth(table.label, HEADER_FONT) + PAD_X * 2 + (tag ? KIND_GAP + textWidth(tag, KIND_FONT) : 0);
   for (const f of fields) {
     const name = textWidth(f.name, f.pk ? PK_FONT : FIELD_FONT);
     const type = textWidth(f.type, TYPE_FONT);
@@ -105,7 +117,7 @@ export interface EdgeRoute {
   points: number[];
   from: EdgeEnd;
   to: EdgeEnd;
-  kind: "declared" | "discovered";
+  kind: "declared" | "discovered" | "lineage";
   /** Call count for discovered edges; 0 for declared ones. */
   weight: number;
   /** Undirected edges (no identifiable referenced side) get no end markers. */
@@ -113,6 +125,7 @@ export interface EdgeRoute {
 }
 
 export function edgeStrokeWidth(e: EdgeRoute): number {
+  if (e.kind === "lineage") return 1.2;
   return e.kind === "discovered" ? Math.min(1.2 + Math.log2(1 + e.weight) / 2, 4) : 1.4;
 }
 
@@ -174,9 +187,10 @@ export function routeEdge(ref: VRef, a: TableBox, b: TableBox, laneOffset = 0): 
     points,
     from: { x: ax, y: ay, side: aSide, many: ref.from.many },
     to: { x: bx, y: by, side: bSide, many: ref.to.many },
-    kind: ref.discovered ? "discovered" : "declared",
+    kind: ref.lineage ? "lineage" : ref.discovered ? "discovered" : "declared",
     weight: ref.discovered?.calls ?? 0,
-    directed: ref.discovered?.directed ?? true,
+    // Lineage gets an arrow into the view (`arrowSegments`), not cardinality marks.
+    directed: ref.lineage ? false : (ref.discovered?.directed ?? true),
   };
 }
 
@@ -243,7 +257,7 @@ export function buildScene(
     tables.set(t.id, { table: t, fields, x: p.x, y: p.y, w: s.w, h: s.h });
   }
 
-  const edges = routeAll(refs, tables);
+  const edges = routeAll([...refs, ...lineageRefs(view)], tables);
 
   const groups: GroupBox[] = [];
   for (const g of options.groups ?? view.groups) {
@@ -297,6 +311,29 @@ export function sceneBounds(scene: Scene): Rect {
   let maxX = b.x + b.w;
   for (const e of scene.edges) for (let i = 0; i < e.points.length; i += 2) maxX = Math.max(maxX, e.points[i]);
   return { ...b, w: maxX - b.x };
+}
+
+/** A view's lineage as header-to-header pseudo relationships (base → view). */
+export function lineageRefs(view: ViewModel): VRef[] {
+  return (view.deps ?? []).map((d) => ({
+    id: `dep:${d.id}`,
+    name: null,
+    from: { table: d.from, fields: [], many: false },
+    to: { table: d.to, fields: [], many: false },
+    onDelete: null,
+    onUpdate: null,
+    lineage: true,
+  }));
+}
+
+/** An arrowhead pointing into the table at `end` (a view's lineage). */
+export function arrowSegments(end: EdgeEnd): number[][] {
+  const dir = end.side === "right" ? 1 : -1;
+  const back = end.x + dir * 8;
+  return [
+    [back, end.y - 5, end.x, end.y],
+    [back, end.y + 5, end.x, end.y],
+  ];
 }
 
 /** Crow's foot (many) or a bar (one), drawn on the stub just outside the table edge. */
