@@ -222,6 +222,66 @@ fn group_index_keys(rows: Vec<IndexKeyRow>) -> Vec<super::introspect::IndexRow> 
     out
 }
 
+/// Views with their columns (an indexed view is shown as materialized: its rows are stored), and
+/// which tables and views each reads (`sys.sql_expression_dependencies`).
+async fn read_views(client: &mut MsClient, schemas: &[String], schema: &mut DatabaseSchema) -> Result<(), AppError> {
+    let sql = format!(
+        r#"
+        SELECT sc.name, v.name, c.name, ty.name, CAST(c.max_length AS INT), CAST(c.precision AS INT), CAST(c.scale AS INT),
+               CAST(OBJECTPROPERTY(v.object_id, 'IsIndexed') AS INT), CAST(p.value AS NVARCHAR(4000))
+        FROM sys.views v
+        JOIN sys.schemas sc ON sc.schema_id = v.schema_id
+        JOIN sys.columns c ON c.object_id = v.object_id
+        JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+        LEFT JOIN sys.extended_properties p ON p.major_id = v.object_id AND p.minor_id = 0 AND p.name LIKE '%description%'
+        WHERE v.is_ms_shipped = 0 {filter}
+        ORDER BY sc.name, v.name, c.column_id
+        "#,
+        filter = schema_filter("sc.name", schemas)
+    );
+    for r in rows(client, &sql, &params(schemas)).await? {
+        let (sch, view) = (s(&r, 0).unwrap_or_default(), s(&r, 1).unwrap_or_default());
+        let key = format!("{sch}.{view}");
+        if !schema.relation_kinds.contains_key(&key) {
+            let kind = if n(&r, 7) == 1 { MATERIALIZED_VIEW } else { VIEW };
+            schema.relation_kinds.insert(key.clone(), kind.to_string());
+            schema.tables.push(Table { name: view, schema_name: sch, note: NoteInfo::from_opt(s(&r, 8)) });
+        }
+        schema.fields.entry(key).or_default().push(Field {
+            name: s(&r, 2).unwrap_or_default(),
+            field_type: TypeInfo { type_name: field_type(&s(&r, 3).unwrap_or_default(), n(&r, 4), n(&r, 5), n(&r, 6)), schema_name: None },
+            dbdefault: None,
+            not_null: false,
+            increment: false,
+            note: NoteInfo::from_opt(None),
+        });
+    }
+    if schema.relation_kinds.is_empty() {
+        return Ok(());
+    }
+    let sql = format!(
+        r#"
+        SELECT DISTINCT sc.name, v.name, rs.name, ro.name
+        FROM sys.views v
+        JOIN sys.schemas sc ON sc.schema_id = v.schema_id
+        JOIN sys.sql_expression_dependencies d ON d.referencing_id = v.object_id
+        JOIN sys.objects ro ON ro.object_id = d.referenced_id AND ro.type IN ('U', 'V') AND ro.object_id <> v.object_id
+        JOIN sys.schemas rs ON rs.schema_id = ro.schema_id
+        WHERE v.is_ms_shipped = 0 {filter}
+        ORDER BY 1, 2, 3, 4
+        "#,
+        filter = schema_filter("sc.name", schemas)
+    );
+    let deps: Vec<ViewDep> = rows(client, &sql, &params(schemas))
+        .await?
+        .iter()
+        .filter_map(|r| Some(ViewDep { view: format!("{}.{}", s(r, 0)?, s(r, 1)?), depends_on: format!("{}.{}", s(r, 2)?, s(r, 3)?) }))
+        .filter(|d| schema.fields.contains_key(&d.depends_on))
+        .collect();
+    schema.view_deps = deps;
+    Ok(())
+}
+
 pub async fn fetch_schema_json(client: &mut MsClient, schemas: &[String]) -> Result<DatabaseSchema, AppError> {
     let mut schema = DatabaseSchema::default();
 
@@ -376,6 +436,7 @@ pub async fn fetch_schema_json(client: &mut MsClient, schemas: &[String]) -> Res
             None => schema.checks.entry(key).or_default().push(check),
         }
     }
+    read_views(client, schemas, &mut schema).await?;
     Ok(schema)
 }
 

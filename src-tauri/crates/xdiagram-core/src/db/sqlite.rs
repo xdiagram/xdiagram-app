@@ -109,6 +109,40 @@ fn virtual_module(create_sql: &str) -> Option<String> {
     (!module.is_empty()).then_some(module)
 }
 
+/// Views with their columns (`table_xinfo` gives the declared or derived types, often empty for
+/// expressions: shown as `any`). Lineage is not read, as that would mean parsing the view's SQL.
+fn read_views(conn: &Connection, schema: &mut DatabaseSchema) -> Result<(), AppError> {
+    let views: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY rowid")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for view in views {
+        // A view over a table that no longer exists cannot be described: leave it out.
+        let Ok(columns) = conn.prepare(&format!("PRAGMA table_xinfo({})", quote(&view))).and_then(|mut info| {
+            info.query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default())))?.collect::<Result<Vec<_>, _>>()
+        }) else {
+            continue;
+        };
+        schema.tables.push(Table { name: view.clone(), schema_name: String::new(), note: NoteInfo::from_opt(None) });
+        schema.fields.insert(
+            view.clone(),
+            columns
+                .into_iter()
+                .map(|(name, ty)| Field {
+                    name,
+                    field_type: TypeInfo { type_name: if ty.is_empty() { "any".into() } else { ty.to_lowercase() }, schema_name: None },
+                    dbdefault: None,
+                    not_null: false,
+                    increment: false,
+                    note: NoteInfo::from_opt(None),
+                })
+                .collect(),
+        );
+        schema.relation_kinds.insert(view, VIEW.to_string());
+    }
+    Ok(())
+}
+
 pub fn fetch_schema_json(conn: &Connection) -> Result<DatabaseSchema, AppError> {
     let mut schema = DatabaseSchema::default();
     let mut stmt = conn.prepare(
@@ -264,6 +298,7 @@ pub fn fetch_schema_json(conn: &Connection) -> Result<DatabaseSchema, AppError> 
             });
         }
     }
+    read_views(conn, &mut schema)?;
     Ok(schema)
 }
 
@@ -533,6 +568,25 @@ mod tests {
         )
         .unwrap();
         c
+    }
+
+    #[test]
+    fn reads_views_with_their_columns() {
+        let c = sample();
+        c.execute_batch(
+            "CREATE VIEW named_users AS SELECT id, email, upper(name) AS shout FROM users WHERE name IS NOT NULL;
+             CREATE TABLE gone (x); CREATE VIEW broken AS SELECT x FROM gone; DROP TABLE gone;",
+        )
+        .unwrap();
+        let s = fetch_schema_json(&c).unwrap();
+        assert_eq!(s.relation_kinds.get("named_users").map(String::as_str), Some(VIEW));
+        assert!(!s.relation_kinds.contains_key("users"));
+        assert!(!s.tables.iter().any(|t| t.name == "broken"), "a view over a dropped table is left out");
+        let cols: Vec<_> = s.fields["named_users"].iter().map(|f| (f.name.as_str(), f.field_type.type_name.as_str())).collect();
+        assert_eq!(cols, [("id", "integer"), ("email", "text"), ("shout", "any")]);
+        let dbml = crate::dbml::to_dbml_with_views(&s);
+        assert!(dbml.contains("Table \"named_users\" {"), "{dbml}");
+        assert!(dbml.ends_with("\nMetadata Table \"named_users\" { kind: 'view' }\n"), "{dbml}");
     }
 
     #[test]

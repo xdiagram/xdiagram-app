@@ -30,18 +30,109 @@ pub(crate) fn schema_filter(column: &str) -> String {
 pub async fn fetch_schema_json(client: &Client, schemas: &[String]) -> Result<DatabaseSchema, AppError> {
     let schemas: Vec<String> = schemas.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     let checks_sql = check_list_sql();
-    let (tables_and_fields, (indexes, mut table_constraints), checks_rows, refs, enums) = tokio::try_join!(
+    let (tables_and_fields, (indexes, mut table_constraints), checks_rows, refs, enums, views) = tokio::try_join!(
         generate_tables_and_fields(client, &schemas),
         generate_indexes_and_constraints(client, &schemas),
         async { Ok::<_, AppError>(client.query(checks_sql.as_str(), &[&schemas]).await?) },
         generate_raw_refs(client, &schemas),
         generate_raw_enums(client, &schemas),
+        generate_views(client, &schemas),
     )?;
-    let (tables, fields) = tables_and_fields;
+    let (mut tables, mut fields) = tables_and_fields;
     let checks = apply_checks(&checks_rows, &mut table_constraints);
     let refs = prune_dangling_refs(refs, &tables);
+    let (view_tables, view_fields, relation_kinds, mut view_deps) = views;
+    tables.extend(view_tables);
+    fields.extend(view_fields);
+    // Only lineage between relations that were read (a view may read a schema left out).
+    view_deps.retain(|d| relation_kinds.contains_key(&d.view) && fields.contains_key(&d.depends_on));
 
-    Ok(DatabaseSchema { tables, fields, enums, table_constraints, refs, indexes, checks })
+    Ok(DatabaseSchema { tables, fields, enums, table_constraints, refs, indexes, checks, relation_kinds, view_deps })
+}
+
+type Views = (Vec<Table>, BTreeMap<String, Vec<Field>>, BTreeMap<String, String>, Vec<ViewDep>);
+
+/// Views and materialized views with their columns (from `pg_attribute`: materialized views are
+/// not in information_schema), and the tables and views each one reads (from its rewrite rule's
+/// dependencies). Types are written like the tables' columns (`int4`, `varchar(255)`).
+async fn generate_views(client: &Client, schemas: &[String]) -> Result<Views, AppError> {
+    let filter = schema_filter("n.nspname");
+    let columns_sql = format!(
+        r#"
+        SELECT n.nspname::text, c.relname::text, c.relkind::text, a.attname::text,
+               CASE WHEN ty.typcategory = 'A' THEN 'ARRAY'
+                    WHEN ty.typtype IN ('e', 'c', 'r', 'm') THEN 'USER-DEFINED' ELSE 'base' END AS data_type,
+               ty.typname::text AS udt_name, tn.nspname::text AS udt_schema,
+               CASE WHEN a.atttypmod > 4 AND ty.typname IN ('varchar', 'bpchar') THEN a.atttypmod - 4 END AS char_len,
+               CASE WHEN a.atttypmod > 4 AND ty.typname = 'numeric' THEN ((a.atttypmod - 4) >> 16) & 65535 END AS num_precision,
+               CASE WHEN a.atttypmod > 4 AND ty.typname = 'numeric' THEN (a.atttypmod - 4) & 65535 END AS num_scale,
+               obj_description(c.oid, 'pg_class') AS table_comment,
+               col_description(c.oid, a.attnum) AS column_comment
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        JOIN pg_type ty ON ty.oid = a.atttypid
+        JOIN pg_namespace tn ON tn.oid = ty.typnamespace
+        WHERE c.relkind IN ('v', 'm')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+          AND {filter}
+        ORDER BY n.nspname, c.relname, a.attnum
+        "#
+    );
+    let deps_sql = format!(
+        r#"
+        SELECT DISTINCT n.nspname::text, c.relname::text, tn.nspname::text, t.relname::text
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_rewrite r ON r.ev_class = c.oid
+        JOIN pg_depend d ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
+        JOIN pg_class t ON t.oid = d.refobjid AND t.oid <> c.oid AND t.relkind IN ('r', 'p', 'v', 'm', 'f')
+        JOIN pg_namespace tn ON tn.oid = t.relnamespace
+        WHERE c.relkind IN ('v', 'm')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+          AND {filter}
+        ORDER BY 1, 2, 3, 4
+        "#
+    );
+    let params: [&(dyn tokio_postgres::types::ToSql + Sync); 1] = [&schemas];
+    let (rows, dep_rows) = tokio::try_join!(client.query(columns_sql.as_str(), &params), client.query(deps_sql.as_str(), &params))?;
+
+    let mut tables: Vec<Table> = Vec::new();
+    let mut fields: BTreeMap<String, Vec<Field>> = BTreeMap::new();
+    let mut kinds: BTreeMap<String, String> = BTreeMap::new();
+    for row in &rows {
+        let schema: String = row.try_get(0)?;
+        let name: String = row.try_get(1)?;
+        let key = format!("{schema}.{name}");
+        if !kinds.contains_key(&key) {
+            let relkind: String = row.try_get(2)?;
+            kinds.insert(key.clone(), if relkind == "m" { MATERIALIZED_VIEW } else { VIEW }.to_string());
+            tables.push(Table { name, schema_name: schema, note: NoteInfo::from_opt(row.try_get("table_comment")?) });
+        }
+        let data_type: String = row.try_get("data_type")?;
+        let udt_name: String = row.try_get("udt_name")?;
+        let field_type = if data_type == "USER-DEFINED" {
+            TypeInfo { type_name: udt_name, schema_name: row.try_get("udt_schema")? }
+        } else {
+            TypeInfo {
+                type_name: get_field_type(&data_type, &udt_name, row.try_get("char_len")?, row.try_get("num_precision")?, row.try_get("num_scale")?),
+                schema_name: None,
+            }
+        };
+        fields.entry(key).or_default().push(Field {
+            name: row.try_get(3)?,
+            field_type,
+            dbdefault: None,
+            not_null: false,
+            increment: false,
+            note: NoteInfo::from_opt(row.try_get("column_comment")?),
+        });
+    }
+    let deps = dep_rows
+        .iter()
+        .map(|r| Ok(ViewDep { view: format!("{}.{}", r.try_get::<_, String>(0)?, r.try_get::<_, String>(1)?), depends_on: format!("{}.{}", r.try_get::<_, String>(2)?, r.try_get::<_, String>(3)?) }))
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok((tables, fields, kinds, deps))
 }
 
 /// With a schema filter, a foreign key can point at a table outside the selected schemas.

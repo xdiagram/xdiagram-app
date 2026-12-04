@@ -14,6 +14,8 @@ import { timed, timedAsync } from "../core/perf";
 import { LayoutService, type Point, type Viewport } from "../persistence/layout.service";
 import { DraftService } from "../persistence/draft.service";
 import { FilterMemoryService } from "../persistence/filter-memory.service";
+import { SettingsService } from "../persistence/settings.service";
+import { type ViewAwareSchema, withViewBlocks, withoutViews } from "../views/view-blocks";
 import { type MergeConflict, mergeDbml } from "../editor/merge";
 import { CanvasHistory, type HistoryEntry, type LayoutState } from "./canvas-history";
 import { type Arrangement, type Placement, fromSaved, renameInDoc, toSaved } from "./arrangements";
@@ -134,6 +136,7 @@ export class WorkspaceStore {
   private readonly parser = inject(DocumentParser);
   private readonly drafts = inject(DraftService);
   private readonly filterMemory = inject(FilterMemoryService);
+  private readonly settings = inject(SettingsService);
 
   readonly source = signal<Source | null>(null);
   readonly dbml = signal("");
@@ -370,9 +373,10 @@ export class WorkspaceStore {
 
   private async fetchDbml(profile: ConnectionProfile, op?: string): Promise<string> {
     const input = toConnectionInput(profile, this.sessionPasswords.get(profile.id), this.sessionSshSecrets.get(profile.id));
-    const schema = await timedAsync("introspect", () => this.api.introspect(input, profile.schemas, op));
+    const read = (await timedAsync("introspect", () => this.api.introspect(input, profile.schemas, op))) as ViewAwareSchema;
+    const schema = this.settings.settings().readViews ? read : withoutViews(read);
     const { importer } = await loadDbmlCore();
-    return timed("generateDbml", () => importer.generateDbml(schema));
+    return timed("generateDbml", () => withViewBlocks(importer.generateDbml(schema), schema));
   }
 
   private dbSource(profile: ConnectionProfile): Source {

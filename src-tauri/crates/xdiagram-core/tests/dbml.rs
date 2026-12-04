@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use xdiagram_core::db::DatabaseSchema;
-use xdiagram_core::dbml::{subset, table_key, to_dbml};
+use xdiagram_core::dbml::{subset, table_key, to_dbml, to_dbml_with_views, view_blocks};
 
 fn fixture(name: &str) -> (DatabaseSchema, String) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("dbml");
@@ -68,4 +68,42 @@ fn skips_what_generate_dbml_would_reject() {
     schema.refs.push(dup);
     schema.refs.push(broken);
     assert_eq!(to_dbml(&schema), expected);
+}
+
+#[test]
+fn view_blocks_mark_views_and_their_lineage() {
+    use xdiagram_core::db::types::{Field, NoteInfo, Table, TypeInfo, ViewDep};
+    let (mut schema, expected) = fixture("pg");
+    assert_eq!(view_blocks(&schema), "", "no views: nothing added");
+    assert_eq!(to_dbml_with_views(&schema), expected);
+
+    let base = schema.tables.iter().find(|t| t.schema_name == "public").expect("a public table").clone();
+    let field = |name: &str| Field {
+        name: name.into(),
+        field_type: TypeInfo { type_name: "int4".into(), schema_name: None },
+        dbdefault: None,
+        not_null: false,
+        increment: false,
+        note: NoteInfo::from_opt(None),
+    };
+    for (schema_name, name, kind) in [("public", "v_one", "view"), ("reports", "m_two", "materialized_view")] {
+        schema.tables.push(Table { name: name.into(), schema_name: schema_name.into(), note: NoteInfo::from_opt(None) });
+        schema.fields.insert(table_key(schema_name, name), vec![field("id")]);
+        schema.relation_kinds.insert(table_key(schema_name, name), kind.into());
+    }
+    schema.view_deps = vec![
+        ViewDep { view: "public.v_one".into(), depends_on: table_key("public", &base.name) },
+        ViewDep { view: "reports.m_two".into(), depends_on: "public.v_one".into() },
+        ViewDep { view: "reports.m_two".into(), depends_on: "public.gone".into() },
+    ];
+    assert_eq!(
+        view_blocks(&schema),
+        format!(
+            "\nMetadata Table \"v_one\" {{ kind: 'view' }}\nMetadata Table \"reports\".\"m_two\" {{ kind: 'materialized_view' }}\n\nDep: \"{}\" -> \"v_one\"\nDep: \"v_one\" -> \"reports\".\"m_two\"\n",
+            base.name
+        )
+    );
+    let keys: HashSet<String> = ["public.v_one".to_string()].into();
+    let part = subset(&schema, &keys);
+    assert_eq!(view_blocks(&part), "\nMetadata Table \"v_one\" { kind: 'view' }\n", "a dep to a table left out is dropped");
 }

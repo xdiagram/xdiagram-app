@@ -1,5 +1,6 @@
 import type { Database } from "@dbml/core";
 
+import { type ViewAwareSchema, withViewBlocks } from "../views/view-blocks";
 import { loadDbmlCore } from "../core/dbml";
 import type { DatabaseSchemaJson } from "../core/tauri-api.service";
 import { adaptModel } from "./ddl-translate";
@@ -140,7 +141,7 @@ export async function importDdl(
   try {
     if (dialect === "sqlite") {
       const r = await importSqlite(text);
-      dbml = importer.generateDbml(r.schema);
+      dbml = withViewBlocks(importer.generateDbml(r.schema), r.schema as ViewAwareSchema);
       skipped = r.skipped;
     } else {
       const prepared = prepareSql(text, dialect);

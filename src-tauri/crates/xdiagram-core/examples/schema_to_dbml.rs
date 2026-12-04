@@ -12,7 +12,7 @@ fn main() {
         std::process::exit(1);
     }
     match serde_json::from_str::<xdiagram_core::db::DatabaseSchema>(&json) {
-        Ok(schema) => print!("{}", xdiagram_core::dbml::to_dbml(&schema)),
+        Ok(schema) => print!("{}", xdiagram_core::dbml::to_dbml_with_views(&schema)),
         Err(e) => {
             eprintln!("error: not a schema: {e}");
             std::process::exit(1);

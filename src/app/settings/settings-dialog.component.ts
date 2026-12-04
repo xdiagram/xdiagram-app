@@ -44,6 +44,10 @@ import { claudeCodeCommand, mcpJsonConfig } from "./mcp-setup";
           <span class="label">Profile sample <em>rows read to profile a table</em></span>
           <input type="number" min="100" max="100000" step="1000" [value]="s().profileSampleRows" (change)="setNumber('profileSampleRows', $event)" />
         </label>
+        <label class="check">
+          <input type="checkbox" [checked]="s().readViews" (change)="setBool('readViews', $event)" />
+          <span>Show views and materialized views <em>from the next read of the database</em></span>
+        </label>
       </fieldset>
 
       <fieldset>
@@ -176,7 +180,7 @@ export class SettingsDialogComponent implements OnInit {
     this.set({ [key]: Number((e.target as HTMLInputElement).value) });
   }
 
-  protected setBool(key: "restoreSession" | "autoReloadFiles" | "checkUpdates", e: Event): void {
+  protected setBool(key: "restoreSession" | "autoReloadFiles" | "checkUpdates" | "readViews", e: Event): void {
     this.set({ [key]: (e.target as HTMLInputElement).checked });
   }
 }

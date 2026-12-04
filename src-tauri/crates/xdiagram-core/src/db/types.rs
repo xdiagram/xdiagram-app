@@ -134,4 +134,24 @@ pub struct DatabaseSchema {
     pub refs: Vec<Ref>,
     pub indexes: BTreeMap<String, Vec<Index>>,
     pub checks: BTreeMap<String, Vec<CheckConstraint>>,
+    /// Not in `@dbml/connector`'s shape (`generateDbml` ignores it): the entries of `tables`
+    /// that are views, keyed like the dictionaries, as `view` or `materialized_view`.
+    #[serde(rename = "relationKinds", default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relation_kinds: BTreeMap<String, String>,
+    /// Not in `@dbml/connector`'s shape: which tables or views each view reads from.
+    #[serde(rename = "viewDeps", default, skip_serializing_if = "Vec::is_empty")]
+    pub view_deps: Vec<ViewDep>,
 }
+
+/// A view reads from a table or another view. Both are keyed like the dictionaries
+/// (`schemaName.tableName`, or the bare name where tables have no schema).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ViewDep {
+    pub view: String,
+    #[serde(rename = "dependsOn")]
+    pub depends_on: String,
+}
+
+/// The kinds of `relation_kinds`.
+pub const VIEW: &str = "view";
+pub const MATERIALIZED_VIEW: &str = "materialized_view";

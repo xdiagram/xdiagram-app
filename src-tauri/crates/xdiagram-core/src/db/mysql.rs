@@ -184,6 +184,73 @@ async fn has_statistics_expression(conn: &mut Conn) -> Result<bool, AppError> {
     Ok(n.unwrap_or(0) > 0)
 }
 
+/// A view column's type as DBML can hold it: `column_type` (`varchar(255)`, `int unsigned`…),
+/// except enums and sets, whose value lists are left to the tables they come from.
+fn view_column_type(data_type: &str, column_type: &str) -> String {
+    match data_type {
+        "enum" | "set" => data_type.to_string(),
+        _ => column_type.to_string(),
+    }
+}
+
+/// Views with their columns, and which tables and views each reads (`view_table_usage`, MySQL
+/// 8.0.13+; elsewhere lineage is left out).
+async fn read_views(conn: &mut Conn, db: &str, schema: &mut DatabaseSchema) -> Result<(), AppError> {
+    let rows: Vec<Row> = conn
+        .exec(
+            "select t.table_name, c.column_name, c.data_type, c.column_type, c.column_comment
+             from information_schema.tables t
+             join information_schema.columns c on t.table_schema = c.table_schema and t.table_name = c.table_name
+             where t.table_schema = ? and t.table_type = 'VIEW'
+             order by t.table_name, c.ordinal_position",
+            (db,),
+        )
+        .await?;
+    for r in &rows {
+        let view = text(r, 0).unwrap_or_default();
+        if !schema.relation_kinds.contains_key(&view) {
+            schema.relation_kinds.insert(view.clone(), VIEW.to_string());
+            schema.tables.push(Table { name: view.clone(), schema_name: String::new(), note: NoteInfo::from_opt(None) });
+        }
+        schema.fields.entry(view).or_default().push(Field {
+            name: text(r, 1).unwrap_or_default(),
+            field_type: TypeInfo {
+                type_name: view_column_type(&text(r, 2).unwrap_or_default(), &text(r, 3).unwrap_or_default()),
+                schema_name: None,
+            },
+            dbdefault: None,
+            not_null: false,
+            increment: false,
+            note: NoteInfo { value: text(r, 4).unwrap_or_default() },
+        });
+    }
+    if schema.relation_kinds.is_empty() {
+        return Ok(());
+    }
+    let has_usage: Option<i64> = conn
+        .query_first(
+            "select count(*) from information_schema.tables
+             where table_schema = 'information_schema' and table_name = 'VIEW_TABLE_USAGE'",
+        )
+        .await?;
+    if has_usage.unwrap_or(0) == 0 {
+        return Ok(());
+    }
+    let rows: Vec<Row> = conn
+        .exec(
+            "select distinct view_name, table_name from information_schema.view_table_usage
+             where view_schema = ? and table_schema = ? order by view_name, table_name",
+            (db, db),
+        )
+        .await?;
+    schema.view_deps = rows
+        .iter()
+        .filter_map(|r| Some(ViewDep { view: text(r, 0)?, depends_on: text(r, 1)? }))
+        .filter(|d| d.view != d.depends_on && schema.fields.contains_key(&d.depends_on))
+        .collect();
+    Ok(())
+}
+
 pub async fn fetch_schema_json(conn: &mut Conn) -> Result<DatabaseSchema, AppError> {
     let db = current_database(conn).await?;
     let mut schema = DatabaseSchema::default();
@@ -392,6 +459,7 @@ pub async fn fetch_schema_json(conn: &mut Conn) -> Result<DatabaseSchema, AppErr
             schema.checks.entry(table).or_default().push(check);
         }
     }
+    read_views(conn, &db, &mut schema).await?;
     Ok(schema)
 }
 

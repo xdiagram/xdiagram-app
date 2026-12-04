@@ -6,7 +6,7 @@
 //! `npm run parity -- --dbml` checks that against real databases. Where `generateDbml` throws
 //! (a duplicate relationship, an endpoint that names a missing column) this skips the item.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::db::types::{CheckConstraint, ColumnConstraint, DatabaseSchema, Field, Index, Ref, RefEndpoint, Table};
 
@@ -382,6 +382,54 @@ pub fn to_dbml(db: &DatabaseSchema) -> String {
     parts.join("\n")
 }
 
+/// What `generateDbml` leaves out: which tables are views, and what each view reads.
+///
+/// ```text
+///
+/// Metadata Table "s"."v" { kind: 'view' }
+///
+/// Dep: "s"."base" -> "s"."v"
+/// ```
+///
+/// Empty when there are no views. The frontend writes the same text (`src/app/views/view-blocks.ts`).
+pub fn view_blocks(db: &DatabaseSchema) -> String {
+    if db.relation_kinds.is_empty() {
+        return String::new();
+    }
+    let names: HashMap<String, String> = db
+        .tables
+        .iter()
+        .map(|t| (table_key(&t.schema_name, &t.name), format!("{}\"{}\"", schema_prefix(schema_of(&t.schema_name)), t.name)))
+        .collect();
+    let mut out = String::from("\n");
+    for (key, kind) in &db.relation_kinds {
+        if let Some(name) = names.get(key) {
+            out.push_str(&format!("Metadata Table {name} {{ kind: '{kind}' }}\n"));
+        }
+    }
+    let deps: Vec<String> = db
+        .view_deps
+        .iter()
+        .filter_map(|d| Some(format!("Dep: {} -> {}\n", names.get(&d.depends_on)?, names.get(&d.view)?)))
+        .collect();
+    if !deps.is_empty() {
+        out.push('\n');
+        out.push_str(&deps.concat());
+    }
+    out
+}
+
+/// [`to_dbml`] followed by [`view_blocks`]: the DBML the app shows for a database.
+pub fn to_dbml_with_views(db: &DatabaseSchema) -> String {
+    let base = to_dbml(db);
+    let views = view_blocks(db);
+    if views.is_empty() {
+        return base;
+    }
+    let sep = if base.is_empty() || base.ends_with('\n') { "" } else { "\n" };
+    format!("{base}{sep}{views}")
+}
+
 /// The part of a schema about some tables (by [`table_key`]): those tables, the relationships
 /// between them, and the enums their columns use.
 pub fn subset(db: &DatabaseSchema, keys: &HashSet<String>) -> DatabaseSchema {
@@ -402,6 +450,8 @@ pub fn subset(db: &DatabaseSchema, keys: &HashSet<String>) -> DatabaseSchema {
         refs: db.refs.iter().filter(|r| r.endpoints.iter().all(|e| keep(&e.schema_name, &e.table_name))).cloned().collect(),
         indexes: pick(&db.indexes, keys),
         checks: pick(&db.checks, keys),
+        relation_kinds: pick(&db.relation_kinds, keys),
+        view_deps: db.view_deps.iter().filter(|d| keys.contains(&d.view) && keys.contains(&d.depends_on)).cloned().collect(),
         fields,
     }
 }

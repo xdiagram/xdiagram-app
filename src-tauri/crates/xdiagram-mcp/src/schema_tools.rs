@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use xdiagram_core::db::catalog::TableInfo;
 use xdiagram_core::db::connect::password_binding;
 use xdiagram_core::db::{DatabaseSchema, dispatch};
-use xdiagram_core::dbml::{subset, table_key, to_dbml};
+use xdiagram_core::dbml::{subset, table_key, to_dbml, to_dbml_with_views};
 use xdiagram_core::drafts::Drafts;
 use xdiagram_core::profiles::database_key;
 
@@ -286,7 +286,7 @@ impl XdiagramServer {
         let conn = self.conn(&args.connection)?;
         let schema = self.cache.get(&conn, args.refresh, &ct).await?;
         if args.tables.is_empty() {
-            let dbml = to_dbml(&schema);
+            let dbml = to_dbml_with_views(&schema);
             if dbml.len() <= MAX_REPLY_LEN {
                 return text(dbml);
             }
@@ -310,7 +310,7 @@ impl XdiagramServer {
                 keys.extend(inbound);
             }
         }
-        let dbml = to_dbml(&subset(&schema, &keys));
+        let dbml = to_dbml_with_views(&subset(&schema, &keys));
         if dbml.len() <= MAX_REPLY_LEN {
             return text(dbml);
         }
@@ -338,7 +338,7 @@ impl XdiagramServer {
         let (s, t) = (table.db_schema(), table.table.clone());
         let info = run_op(&ct, CATALOG_BUDGET, async move { dispatch::describe_table(&input, s, t).await }).await.map_err(|e| conn.explain(e))?;
         let one: HashSet<String> = [table.key()].into();
-        let dbml = to_dbml(&subset(&schema, &one));
+        let dbml = to_dbml_with_views(&subset(&schema, &one));
         let relationships: Vec<String> = schema
             .refs
             .iter()

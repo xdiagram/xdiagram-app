@@ -14,6 +14,8 @@ export interface Settings {
   /** Reload an open .dbml file when it changes on disk (if it has no unsaved edits). */
   autoReloadFiles: boolean;
   checkUpdates: boolean;
+  /** Show a database's views and materialized views, and what they read from. */
+  readViews: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   profileSampleRows: 20000,
   autoReloadFiles: true,
   checkUpdates: true,
+  readViews: true,
 };
 
 const clamp = (v: unknown, min: number, max: number, fallback: number) => {
@@ -44,6 +47,7 @@ export function normalizeSettings(raw: unknown): Settings {
     profileSampleRows: clamp(r.profileSampleRows, 100, 100000, d.profileSampleRows),
     autoReloadFiles: bool(r.autoReloadFiles, d.autoReloadFiles),
     checkUpdates: bool(r.checkUpdates, d.checkUpdates),
+    readViews: bool(r.readViews, d.readViews),
   };
 }
 
