@@ -8145,7 +8145,7 @@ dependencies = [
 
 [[package]]
 name = "xdiagram"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64 0.23.1",
  "join-paths",
