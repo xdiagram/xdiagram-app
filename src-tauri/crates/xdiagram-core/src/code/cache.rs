@@ -12,7 +12,7 @@ use crate::drafts::fnv1a64;
 use crate::fsutil::atomic_write;
 
 /// Bumped when what is found in a file changes, so older caches are read again.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Cache {

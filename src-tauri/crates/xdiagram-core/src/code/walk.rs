@@ -60,14 +60,17 @@ pub fn walk(root: &Path, stop: &(dyn Fn() -> bool + Sync)) -> Result<(Vec<Source
     Ok((files, truncated))
 }
 
-/// A file's text, or None for a binary or unreadable one.
+/// A file's text, or None for a binary or unreadable one. Windows line ends (`\r\n`) become `\n`,
+/// so the adapters, which look for `\n` (a blank line is `\n\n`), read CRLF files like the others;
+/// lines and columns stay where they were.
 pub fn read(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     if bytes[..bytes.len().min(8192)].contains(&0) {
         return None;
     }
-    Some(match String::from_utf8(bytes) {
+    let text = match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
-    })
+    };
+    Some(if text.contains("\r\n") { text.replace("\r\n", "\n") } else { text })
 }

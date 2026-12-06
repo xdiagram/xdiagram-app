@@ -151,29 +151,71 @@ fn stops_when_asked_and_refuses_a_missing_folder() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Each framework's fixture repository (`tests/code/<framework>/`) against `expected.txt` in it.
-/// `UPDATE_EXPECTED=1 cargo test` rewrites those files.
-#[test]
-fn orm_adapters_match_their_fixtures() {
-    let schema = schema(&[
+const FRAMEWORKS: [&str; 8] = ["prisma", "typeorm", "django", "sqlalchemy", "efcore", "jpa", "doctrine", "ecto"];
+
+fn fixture_schema() -> DatabaseSchema {
+    schema(&[
         ("public", "users", &["id", "email", "nick", "created_at"]),
         ("public", "orders", &["id", "user_id", "total", "status"]),
         ("public", "order_items", &["order_id", "sku", "qty"]),
-    ]);
+    ])
+}
+
+/// What indexing `dir` finds, one line per model and per usage.
+fn indexed(dir: &Path) -> String {
+    let index = index_code(dir, &fixture_schema(), None, "k", &|| false).unwrap();
+    let mut got: Vec<String> = index.models.iter().map(|m| format!("model {} {} -> {} ({})", m.file, m.class, m.table, m.fields.iter().map(|f| format!("{}={}", f.field, f.column)).collect::<Vec<_>>().join(", "))).collect();
+    got.extend(lines(&index));
+    got.join("\n") + "\n"
+}
+
+/// Each framework's fixture repository (`tests/code/<framework>/`) against `expected.txt` in it,
+/// whatever the line ends of the checkout (git writes CRLF on Windows with `core.autocrlf`).
+/// `UPDATE_EXPECTED=1 cargo test` rewrites those files.
+#[test]
+fn orm_adapters_match_their_fixtures() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/code");
     let mut failed = Vec::new();
-    for framework in ["prisma", "typeorm", "django", "sqlalchemy", "efcore", "jpa", "doctrine", "ecto"] {
+    for framework in FRAMEWORKS {
         let dir = root.join(framework);
-        let index = index_code(&dir, &schema, None, "k", &|| false).unwrap();
-        let mut got: Vec<String> = index.models.iter().map(|m| format!("model {} {} -> {} ({})", m.file, m.class, m.table, m.fields.iter().map(|f| format!("{}={}", f.field, f.column)).collect::<Vec<_>>().join(", "))).collect();
-        got.extend(lines(&index));
-        let got = got.join("\n") + "\n";
+        let got = indexed(&dir);
         let path = dir.join("expected.txt");
         if std::env::var_os("UPDATE_EXPECTED").is_some() {
             std::fs::write(&path, &got).unwrap();
-        } else if std::fs::read_to_string(&path).unwrap_or_default() != got {
+        } else if std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") != got {
             failed.push(format!("{framework}:\n{got}"));
         }
     }
     assert!(failed.is_empty(), "differs from expected.txt:\n{}", failed.join("\n"));
+}
+
+/// The fixture `framework` copied into a fresh folder with every line ending in `eol`.
+fn fixture_with_line_ends(framework: &str, eol: &str) -> PathBuf {
+    fn copy(from: &Path, to: &Path, eol: &str) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target, eol);
+            } else {
+                let text = std::fs::read_to_string(entry.path()).unwrap().replace("\r\n", "\n");
+                std::fs::write(target, text.replace('\n', eol)).unwrap();
+            }
+        }
+    }
+    let dir = repo(&[]);
+    copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/code").join(framework), &dir, eol);
+    dir
+}
+
+/// Code saved with Windows line ends is read like any other: Ecto's statements end at a blank
+/// line, which in a CRLF file is `\r\n\r\n`, and once took in the next function's writes.
+#[test]
+fn crlf_files_are_indexed_like_lf_files() {
+    for framework in FRAMEWORKS {
+        let (lf, crlf) = (fixture_with_line_ends(framework, "\n"), fixture_with_line_ends(framework, "\r\n"));
+        assert_eq!(indexed(&crlf), indexed(&lf), "{framework}");
+        let _ = std::fs::remove_dir_all(lf);
+        let _ = std::fs::remove_dir_all(crlf);
+    }
 }
